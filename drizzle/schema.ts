@@ -25,39 +25,41 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-export const financeEntries = mysqlTable("finance_entries", {
+/**
+ * A shared list of places. A couple shares one list: the first person creates it
+ * and the other joins with its invite code.
+ */
+export const placeLists = mysqlTable("place_lists", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId").notNull(),
-  externalId: varchar("externalId", { length: 128 }),
-  type: mysqlEnum("type", ["expense", "income"]).notNull(),
-  amountCents: int("amountCents").notNull(),
-  entryDate: varchar("entryDate", { length: 10 }).notNull(),
-  description: text("description").notNull(),
-  category: varchar("category", { length: 80 }).notNull(),
-  paymentMethod: varchar("paymentMethod", { length: 24 }).notNull(),
-  source: mysqlEnum("source", ["manual", "c6", "import"]).default("manual").notNull(),
-  installmentCurrent: int("installmentCurrent"),
-  installmentTotal: int("installmentTotal"),
+  inviteCode: varchar("inviteCode", { length: 12 }).notNull().unique(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
-export const financePlans = mysqlTable("finance_plans", {
+export const placeListMembers = mysqlTable("place_list_members", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId").notNull(),
-  monthKey: varchar("monthKey", { length: 7 }).notNull(),
-  incomeCents: int("incomeCents").notNull(),
-  budgetsJson: text("budgetsJson").notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  listId: int("listId").notNull(),
+  userId: int("userId").notNull().unique(),
+  joinedAt: timestamp("joinedAt").defaultNow().notNull(),
 });
 
-export const financeConnections = mysqlTable("finance_connections", {
+export const places = mysqlTable("places", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId").notNull(),
-  provider: varchar("provider", { length: 40 }).notNull().default("pluggy"),
-  institution: varchar("institution", { length: 80 }).notNull().default("C6 Bank"),
-  itemId: varchar("itemId", { length: 128 }),
-  status: mysqlEnum("status", ["pending", "connected", "error"]).default("pending").notNull(),
-  lastSyncAt: timestamp("lastSyncAt"),
+  listId: int("listId").notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  address: varchar("address", { length: 255 }),
+  category: varchar("category", { length: 40 }).notNull(),
+  status: mysqlEnum("status", ["want", "been"]).default("want").notNull(),
+  /** Average price per person, in cents. */
+  avgPriceCents: int("avgPriceCents"),
+  /** Rating from 1 to 5. */
+  rating: int("rating"),
+  notes: text("notes"),
+  /** Coordinates stored as text to keep full precision without a decimal column. */
+  latitude: varchar("latitude", { length: 24 }),
+  longitude: varchar("longitude", { length: 24 }),
+  visitedOn: varchar("visitedOn", { length: 10 }),
+  osmId: varchar("osmId", { length: 40 }),
+  createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
