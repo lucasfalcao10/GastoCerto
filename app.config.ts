@@ -143,6 +143,8 @@ const config: ExpoConfig = {
     ],
   ],
   experiments: {
+    // Set when building the site for GitHub Pages, which serves it under /<repo>.
+    ...(process.env.EXPO_BASE_URL ? { baseUrl: process.env.EXPO_BASE_URL } : {}),
     typedRoutes: true,
     reactCompiler: true,
   },

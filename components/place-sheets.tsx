@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { Chip, Field, Icon, PrimaryButton, SecondaryButton, Sheet, Stars, palette } from "@/components/places-ui";
-import { startOAuthLogin } from "@/constants/oauth";
+import { getLoginUrl, startOAuthLogin } from "@/constants/oauth";
 import { geocode } from "@/lib/discover";
 import { CATEGORIES, CATEGORY_ICONS, emptyDraft, parsePrice, todayKey, usePlaces, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
 
@@ -137,6 +137,15 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
   );
 }
 
+function loginAvailable() {
+  try {
+    getLoginUrl();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Explains and manages the shared list between the couple. */
 export function ShareSheet({ onClose }: { onClose: () => void }) {
   const { user, online, sharing, joinWithCode } = usePlaces();
@@ -163,7 +172,11 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
           <Text style={{ color: palette.text, fontSize: 15, lineHeight: 22 }}>
             Por enquanto os lugares ficam salvos só neste aparelho. Entre com sua conta para salvar na nuvem e dividir a lista com sua namorada.
           </Text>
-          <PrimaryButton label="Entrar" icon="log-in-outline" onPress={() => startOAuthLogin().catch(() => setMessage("Não foi possível abrir o login agora."))} />
+          {loginAvailable() ? (
+            <PrimaryButton label="Entrar" icon="log-in-outline" onPress={() => startOAuthLogin().catch(() => setMessage("Não foi possível abrir o login agora."))} />
+          ) : (
+            <Text style={{ color: palette.muted, fontSize: 13, lineHeight: 19 }}>O login ainda não está ligado nesta versão do app. Até lá, cada aparelho guarda a sua própria lista.</Text>
+          )}
         </>
       ) : (
         <>
