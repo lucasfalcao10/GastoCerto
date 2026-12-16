@@ -9,7 +9,7 @@ import { createContext } from "./context";
 import { createCorsMiddleware } from "./cors";
 import { clearLegacySessionCookie } from "./cookies";
 import { sdk } from "./sdk";
-import { createFinanceEntry, deleteFinanceEntry, getFinanceSnapshot, saveFinanceConnection, saveFinancePlan, updateFinanceEntry } from "../finance";
+import { createPlace, deletePlace, getPlacesSnapshot, joinList, updatePlace } from "../places";
 
 async function startServer() {
   const app = express();
@@ -28,59 +28,58 @@ async function startServer() {
     res.json({ ok: true, timestamp: Date.now() });
   });
 
-  app.get("/api/finance/bootstrap", async (req, res) => {
+  const statusFor = (error: unknown) => {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Not authenticated" || message.toLowerCase().includes("session")) return 401;
+    if (message === "INVITE_NOT_FOUND") return 404;
+    return 400;
+  };
+  const errorBody = (error: unknown, fallback: string) => ({ error: error instanceof Error ? error.message : fallback });
+
+  app.get("/api/places", async (req, res) => {
     try {
       const user = await sdk.authenticateRequest(req);
-      const monthKey = typeof req.query.monthKey === "string" ? req.query.monthKey : new Date().toISOString().slice(0, 7);
-      res.json(await getFinanceSnapshot(user.openId, monthKey));
-    } catch {
-      res.status(401).json({ error: "Not authenticated" });
+      res.json(await getPlacesSnapshot(user.openId));
+    } catch (error) {
+      res.status(statusFor(error)).json(errorBody(error, "Places load failed"));
     }
   });
 
-  app.post("/api/finance/entries", async (req, res) => {
+  app.post("/api/places", async (req, res) => {
     try {
       const user = await sdk.authenticateRequest(req);
-      res.status(201).json(await createFinanceEntry(user.openId, req.body));
+      res.status(201).json(await createPlace(user.openId, req.body));
     } catch (error) {
-      res.status(error instanceof Error && error.message === "Not authenticated" ? 401 : 400).json({ error: error instanceof Error ? error.message : "Entry create failed" });
+      res.status(statusFor(error)).json(errorBody(error, "Place create failed"));
     }
   });
 
-  app.patch("/api/finance/entries/:id", async (req, res) => {
+  app.patch("/api/places/:id", async (req, res) => {
     try {
       const user = await sdk.authenticateRequest(req);
-      const updated = await updateFinanceEntry(user.openId, req.params.id, req.body);
-      res.json(updated || { error: "Entry not found" });
+      const updated = await updatePlace(user.openId, req.params.id, req.body);
+      if (updated) res.json(updated);
+      else res.status(404).json({ error: "Place not found" });
     } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : "Entry update failed" });
+      res.status(statusFor(error)).json(errorBody(error, "Place update failed"));
     }
   });
 
-  app.delete("/api/finance/entries/:id", async (req, res) => {
+  app.delete("/api/places/:id", async (req, res) => {
     try {
       const user = await sdk.authenticateRequest(req);
-      res.json(await deleteFinanceEntry(user.openId, req.params.id));
+      res.json(await deletePlace(user.openId, req.params.id));
     } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : "Entry delete failed" });
+      res.status(statusFor(error)).json(errorBody(error, "Place delete failed"));
     }
   });
 
-  app.put("/api/finance/plan", async (req, res) => {
+  app.post("/api/places/join", async (req, res) => {
     try {
       const user = await sdk.authenticateRequest(req);
-      res.json(await saveFinancePlan(user.openId, req.body.monthKey, Number(req.body.income) || 0, req.body.budgets || {}));
+      res.json(await joinList(user.openId, req.body?.code));
     } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : "Plan save failed" });
-    }
-  });
-
-  app.put("/api/finance/connection", async (req, res) => {
-    try {
-      const user = await sdk.authenticateRequest(req);
-      res.json(await saveFinanceConnection(user.openId, req.body.status, req.body.itemId, req.body.lastSyncAt));
-    } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : "Connection save failed" });
+      res.status(statusFor(error)).json(errorBody(error, "Join failed"));
     }
   });
 

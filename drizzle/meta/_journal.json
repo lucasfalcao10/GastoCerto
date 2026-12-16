@@ -15,6 +15,13 @@
       "when": 1790953908985,
       "tag": "0001_zippy_lord_hawal",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1797451529176,
+      "tag": "0002_places",
+      "breakpoints": true
     }
   ]
 }
