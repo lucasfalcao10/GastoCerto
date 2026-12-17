@@ -39,3 +39,9 @@ pnpm qr           # QR code para abrir no Expo Go
 - Mapa no navegador: MapLibre com o mapa claro do OpenFreeMap (sem chave). No celular: `react-native-maps` (Apple Maps no iPhone, Google Maps no Android). Um build Android próprio (fora do Expo Go) precisa de uma chave do Google Maps.
 
 Dados © colaboradores do OpenStreetMap (ODbL).
+
+## Publicar
+
+- **Cloudflare Workers (link principal):** `https://nossos-roles.lucas-foguetinho1.workers.dev`. O Cloudflare compila direto do GitHub a cada push na `main`, usando o [wrangler.jsonc](wrangler.jsonc). O build roda `pnpm run build:web` e o deploy roda `npx wrangler deploy`. O Worker no painel precisa se chamar `nossos-roles`.
+- **GitHub Pages (link antigo):** `https://lucasfalcao10.github.io/GastoCerto/`, publicado pelo workflow `.github/workflows/pages.yml`.
+- Cada link guarda a lista do modo sem login separada. Com “Entrar com Google”, a lista é a mesma nos dois.
