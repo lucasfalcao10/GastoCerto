@@ -26,7 +26,7 @@ export function UndoToast() {
             flexDirection: "row",
             alignItems: "center",
             gap: 10,
-            backgroundColor: palette.text,
+            backgroundColor: palette.night,
             borderRadius: 14,
             paddingLeft: 14,
             paddingRight: 6,
@@ -53,7 +53,7 @@ export function UndoToast() {
             backgroundColor: pressed ? "#FFFFFF22" : "transparent",
           })}
         >
-          <Text style={{ color: "#FFB4A6", fontSize: 14, fontWeight: "800" }}>
+          <Text style={{ color: palette.sun, fontSize: 14, fontWeight: "800" }}>
             Desfazer
           </Text>
         </Pressable>

@@ -5,6 +5,7 @@ import {
   ScrollView,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { PlaceDetailsSheet } from "@/components/place-details";
 import { ScreenContainer } from "@/components/screen-container";
@@ -12,8 +13,8 @@ import {
   CategoryBadge,
   Chip,
   EmptyState,
+  Hero,
   Icon,
-  ScreenTitle,
   SearchBox,
   SecondaryButton,
   Surface,
@@ -44,6 +45,7 @@ function highlights(item: Suggestion) {
 }
 
 export default function DiscoverScreen() {
+  const wide = useWindowDimensions().width >= 760;
   const { places, addPlace, deletePlace } = usePlaces();
   const [items, setItems] = useState<Suggestion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,8 +129,8 @@ export default function DiscoverScreen() {
   return (
     <ScreenContainer
       edges={["top", "left", "right"]}
-      containerClassName="bg-[#F4F4F6]"
-      safeAreaClassName="bg-[#F4F4F6]"
+      containerClassName="bg-[#F7F4F1]"
+      safeAreaClassName="bg-[#F7F4F1]"
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -143,9 +145,11 @@ export default function DiscoverScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenTitle
+        <Hero
+          wide={wide}
+          eyebrow={CITY.name}
           title="Descobrir"
-          subtitle={`Lugares para conhecer em ${CITY.name}`}
+          detail="Lugares da cidade pra colocar na lista de vocês"
         />
         <SearchBox
           value={search}

@@ -19,16 +19,27 @@ export default function Root({ children }: PropsWithChildren) {
           name="description"
           content="Os lugares que vocês querem conhecer e os que já foram em Presidente Prudente."
         />
-        <meta name="theme-color" content="#F4F4F6" />
+        <meta name="theme-color" content="#27132F" />
         <meta name="apple-mobile-web-app-title" content="Nossos Rolês" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         <link rel="apple-touch-icon" href={`${base}/apple-touch-icon.png`} />
         <link rel="manifest" href={`${base}/manifest.json`} />
+        <link
+          rel="preload"
+          href={`${base}/fonts/plus-jakarta-sans-latin.woff2`}
+          as="font"
+          type="font/woff2"
+          crossOrigin=""
+        />
         <ScrollViewStyleReset />
+        {/* The app's font, Plus Jakarta Sans (OFL, public/fonts), served with the app so it also works offline.
+            Applied to texts and inputs only: icons set their own font inline, which still wins. */}
         <style
           dangerouslySetInnerHTML={{
-            __html: "body{background-color:#F4F4F6;}",
+            __html:
+              `@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:200 800;font-display:swap;src:url(${base}/fonts/plus-jakarta-sans-latin.woff2) format("woff2")}` +
+              'body{background-color:#F7F4F1;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}body,div[dir],span[dir],input,textarea{font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
           }}
         />
         {/* Keeps the app working offline. Skipped on localhost so development always gets fresh code. */}
