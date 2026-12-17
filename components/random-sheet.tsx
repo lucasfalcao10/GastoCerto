@@ -8,8 +8,10 @@ import { CATEGORIES, CATEGORY_ICONS, type Place } from "@/lib/places-store";
 export function RandomSheet({ places, onClose, onOpen }: { places: Place[]; onClose: () => void; onOpen: (place: Place) => void }) {
   const [categories, setCategories] = useState<string[]>([]);
   const [price, setPrice] = useState<PriceRange | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
   const [pick, setPick] = useState<Place | null>(null);
-  const pool = useMemo(() => places.filter((place) => (!categories.length || categories.includes(place.category)) && inPriceRange(place.avgPrice, price)), [places, categories, price]);
+  const pool = useMemo(() => places.filter((place) => (!categories.length || categories.includes(place.category)) && inPriceRange(place.avgPrice, price) && (!tag || place.tags.includes(tag))), [places, categories, price, tag]);
+  const tags = [...new Set(places.flatMap((place) => place.tags))].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const used = CATEGORIES.filter((name) => places.some((place) => place.category === name));
 
   const draw = () => {
@@ -39,6 +41,16 @@ export function RandomSheet({ places, onClose, onOpen }: { places: Place[]; onCl
           ))}
         </View>
       </View>
+      {tags.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Text style={{ color: palette.text, fontSize: 13, fontWeight: "600" }}>Clima</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {tags.map((name) => (
+              <Chip key={name} label={`#${name}`} active={tag === name} color={palette.brand} onPress={() => setTag(tag === name ? null : name)} />
+            ))}
+          </View>
+        </View>
+      )}
       <Text style={{ color: palette.muted, fontSize: 13 }}>{pool.length === 1 ? "1 lugar no sorteio" : `${pool.length} lugares no sorteio`}</Text>
 
       {pick ? (

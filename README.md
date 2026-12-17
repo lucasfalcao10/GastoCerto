@@ -7,7 +7,10 @@ App para o casal guardar os lugares que quer conhecer e os que já foi em Presid
 - **Quero ir**: a lista de desejos, com filtros (tipo, faixa de preço) e o botão **Sortear**, que escolhe um lugar pelo tipo e pelo quanto querem gastar. O botão “Fomos” abre o diário.
 - **Já fomos**: o histórico, ordenado por nota, data ou preço, com filtro de nota mínima e a **Retrospectiva** do mês (rolês, lugares novos, gasto médio, nota média, favorito, fotos).
 - **Diário**: cada visita tem data, a nota de cada um (o app mostra a média do casal), quanto deu por pessoa, comentário e até 6 fotos.
-- **Mapa**: todos os lugares com endereço. Laranja é “quero ir”, verde é “já fomos”.
+- **Mapa**: cada lugar aparece com o ícone do tipo e o nome; o selo no canto diz se é “quero ir” ou “já fomos”. No PC, a lista fica ao lado do mapa; no celular, em cartões embaixo.
+- **Tags**: etiquetas próprias do casal (#date, #barato, #aniversário...), usadas nos filtros e no Sortear.
+- **Gastos**: cada visita guarda o total que os dois gastaram; a Retrospectiva mostra o total do mês e os últimos 6 meses.
+- **Sem internet**: um service worker (`public/sw.js`) guarda o app, o mapa já visto e as fotos da Wikipédia. A lista vem do aparelho ou do cache do Firestore, e o que mudar offline sincroniza depois.
 - **Descobrir**: sugestões em Presidente Prudente tiradas do OpenStreetMap, com foto e resumo da Wikipédia quando existem.
 
 ## Lista a dois (Firebase)

@@ -19,6 +19,7 @@ import {
   formatPrice,
   formatRating,
   usePlaces,
+  visitTotal,
   type Place,
   type Visit,
 } from "@/lib/places-store";
@@ -124,7 +125,9 @@ export default function RetroScreen() {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
 
-  const inMonth = entries.filter((entry) => monthKey(entry.visit.date) === month);
+  const inMonth = entries.filter(
+    (entry) => monthKey(entry.visit.date) === month,
+  );
   const firstVisit = new Map<string, string>();
   for (const entry of entries) {
     const current = firstVisit.get(entry.place.id);
@@ -139,13 +142,21 @@ export default function RetroScreen() {
   const addedToWant = places.filter(
     (place) => monthKey(place.createdAt) === month,
   ).length;
-  const spent = inMonth
-    .map((entry) => entry.visit.spent)
+  const monthTotal = (key: string) =>
+    entries
+      .filter((entry) => monthKey(entry.visit.date) === key)
+      .reduce((sum, entry) => sum + (visitTotal(entry.visit) ?? 0), 0);
+  const paid = inMonth
+    .map((entry) => visitTotal(entry.visit))
     .filter((value): value is number => value !== null);
-  const avgSpent = spent.length
-    ? spent.reduce((sum, value) => sum + value, 0) / spent.length
-    : null;
-  const totalSpent = spent.reduce((sum, value) => sum + value, 0);
+  const totalSpent = paid.reduce((sum, value) => sum + value, 0);
+  const avgPerOuting = paid.length ? totalSpent / paid.length : null;
+  const previousTotal = monthTotal(shiftMonth(month, -1));
+  const history = [5, 4, 3, 2, 1, 0].map((back) => {
+    const key = shiftMonth(month, -back);
+    return { key, total: monthTotal(key) };
+  });
+  const highest = Math.max(...history.map((item) => item.total), 1);
   const rated = inMonth.filter((entry) => entry.rating !== null);
   const avgRating = rated.length
     ? Math.round(
@@ -169,9 +180,10 @@ export default function RetroScreen() {
     ? monthKey(entries[entries.length - 1].visit.date)
     : month;
   const thisMonth = monthKey(new Date().toISOString());
-  const latest = entries[0] && monthKey(entries[0].visit.date) > thisMonth
-    ? monthKey(entries[0].visit.date)
-    : thisMonth;
+  const latest =
+    entries[0] && monthKey(entries[0].visit.date) > thisMonth
+      ? monthKey(entries[0].visit.date)
+      : thisMonth;
   const details = detailsId
     ? places.find((place) => place.id === detailsId)
     : undefined;
@@ -288,25 +300,111 @@ export default function RetroScreen() {
               />
               <Stat
                 icon="wallet-outline"
-                label="Gasto médio p/ pessoa"
-                value={avgSpent === null ? "—" : formatPrice(Math.round(avgSpent))!}
+                label="Gasto no mês"
+                value={paid.length ? formatPrice(Math.round(totalSpent))! : "—"}
                 color={palette.been}
               />
               <Stat
                 icon="star-outline"
                 label="Nota média"
-                value={avgRating === null ? "—" : `${formatRating(avgRating)} ★`}
+                value={
+                  avgRating === null ? "—" : `${formatRating(avgRating)} ★`
+                }
                 color={palette.star}
               />
             </View>
-            {totalSpent > 0 && (
+            {addedToWant > 0 && (
               <Text style={{ color: palette.muted, fontSize: 13 }}>
-                No total, cerca de {formatPrice(Math.round(totalSpent))} por
-                pessoa no mês.
-                {addedToWant
-                  ? ` E ${addedToWant} ${addedToWant === 1 ? "lugar novo entrou" : "lugares novos entraram"} na lista.`
-                  : ""}
+                {addedToWant === 1
+                  ? "1 lugar novo entrou na lista neste mês."
+                  : `${addedToWant} lugares novos entraram na lista neste mês.`}
               </Text>
+            )}
+
+            {paid.length > 0 && (
+              <Surface style={{ padding: 16, gap: 12 }}>
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontSize: 15,
+                    fontWeight: "700",
+                  }}
+                >
+                  Gastos dos rolês
+                </Text>
+                <Text
+                  style={{ color: palette.muted, fontSize: 13, lineHeight: 19 }}
+                >
+                  {`Vocês gastaram ${formatPrice(Math.round(totalSpent))} juntos, em média ${formatPrice(Math.round(avgPerOuting!))} por rolê (${formatPrice(Math.round(avgPerOuting! / 2))} por pessoa).`}
+                  {previousTotal > 0
+                    ? totalSpent > previousTotal
+                      ? ` ${formatPrice(Math.round(totalSpent - previousTotal))} a mais que no mês anterior.`
+                      : totalSpent < previousTotal
+                        ? ` ${formatPrice(Math.round(previousTotal - totalSpent))} a menos que no mês anterior.`
+                        : " O mesmo que no mês anterior."
+                    : ""}
+                </Text>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "flex-end",
+                    gap: 8,
+                    height: 130,
+                  }}
+                >
+                  {history.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      accessibilityLabel={`${monthLabel(item.key)}: ${formatPrice(Math.round(item.total))}`}
+                      onPress={() =>
+                        item.key >= oldest &&
+                        item.key <= latest &&
+                        setMonth(item.key)
+                      }
+                      style={{
+                        flex: 1,
+                        alignItems: "center",
+                        gap: 4,
+                        height: "100%",
+                        justifyContent: "flex-end",
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: palette.muted,
+                          fontSize: 10.5,
+                          fontWeight: "600",
+                        }}
+                      >
+                        {item.total ? formatPrice(Math.round(item.total)) : ""}
+                      </Text>
+                      <View
+                        style={{
+                          width: "100%",
+                          maxWidth: 44,
+                          height: Math.max(4, (item.total / highest) * 84),
+                          borderRadius: 6,
+                          backgroundColor:
+                            item.key === month
+                              ? palette.been
+                              : palette.beenSoft,
+                        }}
+                      />
+                      <Text
+                        style={{
+                          color:
+                            item.key === month ? palette.text : palette.muted,
+                          fontSize: 11,
+                          fontWeight: item.key === month ? "700" : "500",
+                        }}
+                      >
+                        {MONTHS[Number(item.key.slice(5)) - 1].slice(0, 3)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </Surface>
             )}
 
             {best && (
@@ -325,7 +423,11 @@ export default function RetroScreen() {
                   ]}
                 >
                   <View
-                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
                   >
                     <Icon name="trophy" size={16} color={palette.star} />
                     <Text
@@ -341,7 +443,11 @@ export default function RetroScreen() {
                     </Text>
                   </View>
                   <View
-                    style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
                   >
                     <CategoryBadge category={best.place.category} />
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -380,7 +486,11 @@ export default function RetroScreen() {
             {categories.length > 0 && (
               <Surface style={{ padding: 16, gap: 10 }}>
                 <Text
-                  style={{ color: palette.text, fontSize: 15, fontWeight: "700" }}
+                  style={{
+                    color: palette.text,
+                    fontSize: 15,
+                    fontWeight: "700",
+                  }}
                 >
                   O que vocês mais fizeram
                 </Text>
@@ -424,11 +534,17 @@ export default function RetroScreen() {
             {photos.length > 0 && (
               <Surface style={{ padding: 16, gap: 10 }}>
                 <Text
-                  style={{ color: palette.text, fontSize: 15, fontWeight: "700" }}
+                  style={{
+                    color: palette.text,
+                    fontSize: 15,
+                    fontWeight: "700",
+                  }}
                 >
                   Fotos do mês
                 </Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
                   {photos.map((photoId) => (
                     <DiaryPhoto
                       key={photoId}
@@ -451,7 +567,11 @@ export default function RetroScreen() {
                 <Pressable
                   key={entry.visit.id}
                   onPress={() => setDetailsId(entry.place.id)}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
                 >
                   <CategoryBadge category={entry.place.category} size={38} />
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -468,7 +588,9 @@ export default function RetroScreen() {
                     <Text style={{ color: palette.muted, fontSize: 13 }}>
                       {[
                         formatDay(entry.visit.date),
-                        formatPrice(entry.visit.spent),
+                        visitTotal(entry.visit) === null
+                          ? null
+                          : `${formatPrice(visitTotal(entry.visit))} no total`,
                         newPlaces.has(entry.place.id) &&
                         firstVisit.get(entry.place.id) === entry.visit.date
                           ? "primeira vez"
@@ -497,12 +619,11 @@ export default function RetroScreen() {
         )}
       </ScrollView>
       {details && (
-        <PlaceDetailsSheet
-          place={details}
-          onClose={() => setDetailsId(null)}
-        />
+        <PlaceDetailsSheet place={details} onClose={() => setDetailsId(null)} />
       )}
-      {viewing && <PhotoViewer uri={viewing} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <PhotoViewer uri={viewing} onClose={() => setViewing(null)} />
+      )}
     </ScreenContainer>
   );
 }

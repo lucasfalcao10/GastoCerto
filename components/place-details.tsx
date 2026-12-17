@@ -5,6 +5,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   Sheet,
+  TagLine,
   categoryColor,
   palette,
   shadow,
@@ -333,6 +334,11 @@ export function PlaceDetailsSheet({
         <Section title="Nossas anotações">
           {saved.status === "been" && Object.keys(saved.ratings).length > 0 && (
             <MemberRatings ratings={saved.ratings} size={18} />
+          )}
+          {saved.tags.length > 0 && (
+            <Row icon="pricetags-outline">
+              <TagLine tags={saved.tags} />
+            </Row>
           )}
           <Row icon="pricetag-outline">
             <Text style={{ color: palette.text, fontSize: 14 }}>

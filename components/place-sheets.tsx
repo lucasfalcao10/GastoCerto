@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "rea
 import { Chip, Field, FieldLabel, Icon, PrimaryButton, SecondaryButton, Segmented, Sheet, Stars, categoryColor, palette, shadow } from "@/components/places-ui";
 import { geocode } from "@/lib/discover";
 import { canPickPhotos, pickPhotos } from "@/lib/photos";
-import { CATEGORIES, CATEGORY_ICONS, dayText, emptyDraft, formatRating, parseDay, parsePrice, todayKey, usePlaces, type Member, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
+import { CATEGORIES, CATEGORY_ICONS, allTags, cleanTag, dayText, emptyDraft, formatPrice, formatRating, parseDay, parsePrice, todayKey, usePlaces, type Member, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
 
 function priceText(value: number | null) {
   return value === null ? "" : String(value).replace(".", ",");
@@ -43,6 +43,41 @@ export function MemberRatings({ ratings, onChange, size = 26 }: { ratings: Recor
   );
 }
 
+/** Picks the couple's own tags for a place, or makes a new one. */
+export function TagPicker({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
+  const { places } = usePlaces();
+  const [text, setText] = useState("");
+  const options = [...new Set([...value, ...allTags(places)])];
+  const toggle = (tag: string) => onChange(value.includes(tag) ? value.filter((item) => item !== tag) : [...value, tag]);
+  const create = () => {
+    const tag = cleanTag(text);
+    if (tag && !value.includes(tag)) onChange([...value, tag]);
+    setText("");
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <FieldLabel>Tags</FieldLabel>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {options.map((tag) => (
+          <Chip key={tag} label={`#${tag}`} active={value.includes(tag)} color={palette.brand} onPress={() => toggle(tag)} />
+        ))}
+      </View>
+      <Field
+        value={text}
+        onChangeText={setText}
+        onSubmit={create}
+        placeholder="Criar tag, ex.: rodízio"
+        right={
+          <Pressable accessibilityLabel="Criar tag" onPress={create} disabled={!cleanTag(text)} style={[{ height: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, opacity: cleanTag(text) ? 1 : 0.5 }, shadow]}>
+            <Icon name="add" size={18} color={palette.brand} />
+            <Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>Criar</Text>
+          </Pressable>
+        }
+      />
+    </View>
+  );
+}
+
 /** Add or edit a place. */
 export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { place?: Place | null; initialStatus?: PlaceStatus; onClose: () => void }) {
   const { addPlace, updatePlace, deletePlace } = usePlaces();
@@ -74,7 +109,7 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
 
   const save = async () => {
     if (!draft.name.trim()) return;
-    let final: PlaceDraft = { ...draft, name: draft.name.trim(), address: draft.address.trim(), notes: draft.notes.trim(), avgPrice: parsePrice(price), ratings: draft.status === "been" ? ratings : (place?.ratings ?? {}) };
+    let final: PlaceDraft = { ...draft, tags: draft.tags ?? [], name: draft.name.trim(), address: draft.address.trim(), notes: draft.notes.trim(), avgPrice: parsePrice(price), ratings: draft.status === "been" ? ratings : (place?.ratings ?? {}) };
     if (final.status === "been" && !final.visitedOn) final = { ...final, visitedOn: todayKey() };
     if (final.status === "want") final = { ...final, visitedOn: null };
     // Try to put it on the map on save when nobody pressed "Localizar".
@@ -130,6 +165,7 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
           <MemberRatings ratings={ratings} onChange={(id, value) => setRatings((current) => ({ ...current, [id]: value }))} />
         </View>
       )}
+      <TagPicker value={draft.tags ?? []} onChange={(tags) => set({ tags })} />
       <Field label="Observações" value={draft.notes} onChangeText={(notes) => set({ notes })} placeholder="O que pedir, melhor horário, quem indicou..." multiline />
       <PrimaryButton label={place ? "Salvar alterações" : "Salvar lugar"} icon="checkmark" onPress={save} disabled={!draft.name.trim()} />
       {place && (
@@ -155,7 +191,7 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
   const { addVisit } = usePlaces();
   const [date, setDate] = useState(dayText(todayKey()));
   const [ratings, setRatings] = useState<Record<string, number>>({});
-  const [spent, setSpent] = useState(priceText(place.avgPrice));
+  const [total, setTotal] = useState("");
   const [comment, setComment] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -167,7 +203,8 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
     setBusy(true);
     setError(null);
     try {
-      await addVisit(place.id, { date: day, comment: comment.trim(), spent: parsePrice(spent), ratings }, photos);
+      const paid = parsePrice(total);
+      await addVisit(place.id, { date: day, comment: comment.trim(), total: paid, spent: paid === null ? null : Math.round((paid / 2) * 100) / 100, ratings }, photos);
       onClose();
     } catch {
       setError("Não deu pra salvar agora. Confira a internet e tente de novo.");
@@ -186,9 +223,12 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
           <Field label="Data" value={date} onChangeText={setDate} placeholder="dd/mm/aaaa" />
         </View>
         <View style={{ flex: 1 }}>
-          <Field label="Gasto por pessoa (R$)" value={spent} onChangeText={setSpent} placeholder="Ex.: 75" keyboardType="decimal-pad" />
+          <Field label="Gasto total (R$)" value={total} onChangeText={setTotal} placeholder={place.avgPrice ? `Ex.: ${Math.round(place.avgPrice * 2)}` : "Ex.: 150"} keyboardType="decimal-pad" />
         </View>
       </View>
+      <Text style={{ color: palette.muted, fontSize: 12, marginTop: -8 }}>
+        {parsePrice(total) !== null ? `Quanto vocês dois gastaram juntos. Dá ${formatPrice(Math.round((parsePrice(total)! / 2) * 100) / 100)} por pessoa.` : "Quanto vocês dois gastaram juntos, contando tudo."}
+      </Text>
       <Field label="Comentário" value={comment} onChangeText={setComment} placeholder="O que pediram? Voltariam?" multiline />
       <View style={{ gap: 8 }}>
         <FieldLabel>Fotos</FieldLabel>

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import MapView, { Marker } from "react-native-maps";
-import { palette } from "@/components/places-ui";
+import { categoryColor } from "@/components/places-ui";
 import { CITY, type Place } from "@/lib/places-store";
 
 type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void };
@@ -27,8 +27,9 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
         <Marker
           key={place.id}
           coordinate={{ latitude: place.latitude!, longitude: place.longitude! }}
-          pinColor={place.status === "been" ? palette.been : palette.want}
+          pinColor={categoryColor(place.category)}
           title={place.name}
+          description={`${place.category} · ${place.status === "been" ? "Já fomos" : "Quero ir"}`}
           onPress={() => onSelect(place.id)}
         />
       ))}
