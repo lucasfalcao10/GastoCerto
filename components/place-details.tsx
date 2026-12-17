@@ -158,7 +158,8 @@ export function PlaceDetailsSheet({
   onVisit,
   onAdd,
 }: Props) {
-  const { places, addPlace, updatePlace, getPhoto } = usePlaces();
+  const { places, addPlace, updatePlace, deletePlace, getPhoto } = usePlaces();
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [editing, setEditing] = useState(false);
   const [info, setInfo] = useState<Suggestion | null>(suggestion ?? null);
   const osmId = place?.osmId ?? null;
@@ -467,6 +468,38 @@ export function PlaceDetailsSheet({
               )}
             </View>
           )}
+          <Pressable
+            accessibilityLabel={
+              saved.status === "want" ? "Remover de Quero ir" : "Excluir lugar"
+            }
+            onPress={() => {
+              if (!confirmRemove) return setConfirmRemove(true);
+              deletePlace(saved.id);
+              onClose();
+            }}
+            hitSlop={6}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              paddingVertical: 6,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Icon name="trash-outline" size={16} color={palette.danger} />
+            <Text
+              style={{ color: palette.danger, fontSize: 14, fontWeight: "700" }}
+            >
+              {confirmRemove
+                ? saved.visits.length
+                  ? "Apaga o diário também. Toque de novo"
+                  : "Toque de novo para remover"
+                : saved.status === "want"
+                  ? "Remover de Quero ir"
+                  : "Excluir lugar"}
+            </Text>
+          </Pressable>
         </Section>
       )}
 
