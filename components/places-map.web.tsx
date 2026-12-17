@@ -5,8 +5,19 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { categoryColor, palette } from "@/components/places-ui";
 import { CATEGORY_ICONS, CITY, type Place } from "@/lib/places-store";
+import type { Point, Route } from "@/lib/routing";
 
-type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void };
+type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void; route?: Route | null; user?: Point | null };
+
+const EMPTY_LINE = { type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: [] as [number, number][] } };
+
+/** The blue dot for where the person is. */
+function userElement() {
+  const dot = document.createElement("span");
+  dot.setAttribute("aria-label", "Você está aqui");
+  dot.style.cssText = "display:block;width:18px;height:18px;border-radius:50%;background:#2F7BF6;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,123,246,.22),0 2px 6px rgba(0,0,0,.3);";
+  return dot;
+}
 
 /** Free vector map from OpenFreeMap (OpenStreetMap data), no API key needed. */
 const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
@@ -56,13 +67,16 @@ function pinElement(place: Place, selected: boolean) {
 }
 
 /** Browser map drawn with MapLibre. */
-export function PlacesMap({ places, selectedId, onSelect }: Props) {
+export function PlacesMap({ places, selectedId, onSelect, route = null, user = null }: Props) {
   const holder = useRef<HTMLDivElement | null>(null);
   const map = useRef<MapLibre.Map | null>(null);
   const markers = useRef<MapLibre.Marker[]>([]);
   const fittedFor = useRef<string>("");
   const fitAll = useRef<() => void>(() => undefined);
   const userMoved = useRef(false);
+  const routing = useRef(false);
+  const userMarker = useRef<MapLibre.Marker | null>(null);
+  const [styleReady, setStyleReady] = useState(false);
   const select = useRef(onSelect);
   useEffect(() => {
     select.current = onSelect;
@@ -92,18 +106,20 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
     instance.on("zoomstart", moved);
     // A tile that fails to load leaves a gap; it is not worth an error screen.
     instance.on("error", () => undefined);
+    instance.on("load", () => setStyleReady(true));
     map.current = instance;
     // The tab can mount while hidden; recompute the size when its box changes.
     // Until they move the map, keep every place in view as the box settles.
     const observer = new ResizeObserver(() => {
       instance.resize();
-      if (!userMoved.current) fitAll.current();
+      if (!userMoved.current && !routing.current) fitAll.current();
     });
     observer.observe(holder.current);
     return () => {
       observer.disconnect();
       instance.remove();
       map.current = null;
+      setStyleReady(false);
     };
   }, [lib]);
 
@@ -118,6 +134,7 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
       });
       return new lib.Marker({ element, anchor: "left", offset: [-18, 0] }).setLngLat([place.longitude!, place.latitude!]).addTo(map.current!);
     });
+    if (routing.current) return;
     const selected = places.find((place) => place.id === selectedId);
     if (selected) {
       map.current.easeTo({ center: [selected.longitude!, selected.latitude!], zoom: Math.max(map.current.getZoom(), 14.5), duration: 500 });
@@ -137,6 +154,45 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
     fittedFor.current = key;
     fitAll.current();
   }, [lib, places, selectedId]);
+
+  // The route line: a white casing under the brand colour.
+  useEffect(() => {
+    const instance = map.current;
+    routing.current = !!route;
+    if (!lib || !instance || !styleReady) return;
+    const data = route ? { ...EMPTY_LINE, geometry: { type: "LineString" as const, coordinates: route.coordinates } } : EMPTY_LINE;
+    const source = instance.getSource("route") as MapLibre.GeoJSONSource | undefined;
+    if (source) source.setData(data);
+    else {
+      instance.addSource("route", { type: "geojson", data });
+      instance.addLayer({ id: "route-casing", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#FFFFFF", "line-width": 10 } });
+      instance.addLayer({
+        id: "route-line",
+        type: "line",
+        source: "route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": palette.brand, "line-width": 5.5, ...(route?.mode === "foot" ? { "line-dasharray": [0.2, 1.6] } : {}) },
+      });
+    }
+    if (instance.getLayer("route-line")) instance.setPaintProperty("route-line", "line-dasharray", route?.mode === "foot" ? [0.2, 1.6] : null);
+    if (!route?.coordinates.length) return;
+    const bounds = new lib.LngLatBounds();
+    route.coordinates.forEach((point) => bounds.extend(point));
+    const box = instance.getContainer();
+    instance.fitBounds(bounds, { padding: { top: 80, bottom: Math.min(300, box.clientHeight * 0.45), left: 30, right: Math.min(200, box.clientWidth * 0.45) }, maxZoom: 16.5, duration: 600 });
+  }, [lib, route, styleReady]);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!lib || !instance) return;
+    if (!user) {
+      userMarker.current?.remove();
+      userMarker.current = null;
+      return;
+    }
+    if (!userMarker.current) userMarker.current = new lib.Marker({ element: userElement() }).setLngLat([user.longitude, user.latitude]).addTo(instance);
+    else userMarker.current.setLngLat([user.longitude, user.latitude]);
+  }, [lib, user]);
 
   return (
     <View style={{ flex: 1 }}>
