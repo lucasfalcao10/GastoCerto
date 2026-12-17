@@ -10,6 +10,7 @@ import {
   VisitSheet,
 } from "@/components/place-sheets";
 import { RandomSheet } from "@/components/random-sheet";
+import { useOnline } from "@/lib/online";
 import { PRICE_RANGES, inPriceRange, type PriceRange } from "@/lib/filters";
 import {
   BrandMark,
@@ -46,8 +47,10 @@ const SORT_LABELS: Record<Sort, string> = {
 
 export function PlaceListScreen({ status }: { status: PlaceStatus }) {
   const { places, mode, members } = usePlaces();
+  const online = useOnline();
   const [priceRange, setPriceRange] = useState<PriceRange | null>(null);
   const [minRating, setMinRating] = useState<number | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [randomOpen, setRandomOpen] = useState(false);
   const [category, setCategory] = useState<string | null>(null);
@@ -84,9 +87,10 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
       (place) =>
         (!category || place.category === category) &&
         inPriceRange(place.avgPrice, priceRange) &&
+        (!tag || place.tags.includes(tag)) &&
         (minRating === null || (place.rating ?? 0) >= minRating) &&
         (!term ||
-          `${place.name} ${place.address} ${place.notes}`
+          `${place.name} ${place.address} ${place.notes} ${place.tags.join(" ")}`
             .toLowerCase()
             .includes(term)),
     );
@@ -99,8 +103,12 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
     return [...list].sort((a, b) =>
       (b.visitedOn ?? b.createdAt).localeCompare(a.visitedOn ?? a.createdAt),
     );
-  }, [mine, category, search, sort, priceRange, minRating]);
-  const filterCount = (priceRange ? 1 : 0) + (minRating !== null ? 1 : 0);
+  }, [mine, category, search, sort, priceRange, minRating, tag]);
+  const filterCount =
+    (priceRange ? 1 : 0) + (minRating !== null ? 1 : 0) + (tag ? 1 : 0);
+  const usedTags = [...new Set(mine.flatMap((place) => place.tags))].sort(
+    (a, b) => a.localeCompare(b, "pt-BR"),
+  );
 
   const rated = mine.filter((place) => place.rating);
   const avgRating = rated.length
@@ -200,7 +208,9 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
               </View>
             ) : (
               <Icon
-                name={mode === "cloud" ? "person-add-outline" : "log-in-outline"}
+                name={
+                  mode === "cloud" ? "person-add-outline" : "log-in-outline"
+                }
                 size={16}
                 color={palette.text}
               />
@@ -212,6 +222,32 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
             </Text>
           </Pressable>
         </View>
+
+        {!online && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: palette.surfaceAlt,
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 9,
+            }}
+          >
+            <Icon
+              name="cloud-offline-outline"
+              size={16}
+              color={palette.muted}
+            />
+            <Text style={{ flex: 1, color: palette.muted, fontSize: 13 }}>
+              Sem internet. Dá pra ver e anotar tudo, e o que mudar
+              {mode === "cloud"
+                ? " sincroniza quando a conexão voltar."
+                : " fica salvo neste aparelho."}
+            </Text>
+          </View>
+        )}
 
         <ScreenTitle
           title={isWant ? "Quero ir" : "Já fomos"}
@@ -270,16 +306,16 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
             />
             {usedCategories.length > 1 &&
               usedCategories.map((name) => (
-              <Chip
-                key={name}
-                label={name}
-                icon={CATEGORY_ICONS[name]}
-                count={counts[name]}
-                active={category === name}
-                color={categoryColor(name)}
-                onPress={() => setCategory(category === name ? null : name)}
-              />
-            ))}
+                <Chip
+                  key={name}
+                  label={name}
+                  icon={CATEGORY_ICONS[name]}
+                  count={counts[name]}
+                  active={category === name}
+                  color={categoryColor(name)}
+                  onPress={() => setCategory(category === name ? null : name)}
+                />
+              ))}
           </ScrollView>
         )}
 
@@ -316,6 +352,32 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
                 ))}
               </View>
             </View>
+            {usedTags.length > 0 && (
+              <View style={{ gap: 8 }}>
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontSize: 13,
+                    fontWeight: "600",
+                  }}
+                >
+                  Tags
+                </Text>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {usedTags.map((name) => (
+                    <Chip
+                      key={name}
+                      label={`#${name}`}
+                      active={tag === name}
+                      color={palette.brand}
+                      onPress={() => setTag(tag === name ? null : name)}
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
             {!isWant && (
               <View style={{ gap: 8 }}>
                 <Text
@@ -349,6 +411,7 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
                 onPress={() => {
                   setPriceRange(null);
                   setMinRating(null);
+                  setTag(null);
                 }}
                 hitSlop={8}
               >

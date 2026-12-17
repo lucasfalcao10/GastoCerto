@@ -6,6 +6,7 @@ import {
   formatDay,
   formatPrice,
   usePlaces,
+  visitTotal,
   type Place,
   type Visit,
 } from "@/lib/places-store";
@@ -83,7 +84,8 @@ function VisitEntry({ place, visit }: { place: Place; visit: Visit }) {
   const { members, me, deleteVisit } = usePlaces();
   const [confirm, setConfirm] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
-  const spent = formatPrice(visit.spent);
+  const total = visitTotal(visit);
+  const spent = total === null ? null : `${formatPrice(total)} no total`;
   const rated = members.filter((member) => visit.ratings[member.id]);
   return (
     <View
@@ -108,7 +110,7 @@ function VisitEntry({ place, visit }: { place: Place; visit: Visit }) {
         </Text>
         {spent && (
           <Text style={{ color: palette.muted, fontSize: 13 }}>
-            {spent} p/ pessoa
+            {spent}
           </Text>
         )}
         <Pressable

@@ -1,30 +1,57 @@
 import "maplibre-gl/dist/maplibre-gl.css";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type * as MapLibre from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { palette } from "@/components/places-ui";
-import { CITY, type Place } from "@/lib/places-store";
+import { categoryColor, palette } from "@/components/places-ui";
+import { CATEGORY_ICONS, CITY, type Place } from "@/lib/places-store";
 
 type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void };
 
 /** Free vector map from OpenFreeMap (OpenStreetMap data), no API key needed. */
 const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 
+/** The Ionicons glyph for a category, drawn with the icon font the app already loads. */
+function glyph(category: string) {
+  const name = (CATEGORY_ICONS[category] || "location-outline").replace(/-outline$/, "");
+  const map = (Ionicons as unknown as { glyphMap: Record<string, number> }).glyphMap;
+  const code = map[name] ?? map[`${name}-outline`] ?? map.location;
+  return String.fromCodePoint(code);
+}
+
+function escapeText(text: string) {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span.innerHTML;
+}
+
+/** A round badge with the category icon and the place's name beside it. */
 function pinElement(place: Place, selected: boolean) {
-  const color = place.status === "been" ? palette.been : palette.want;
-  const size = selected ? 34 : 26;
-  // MapLibre positions the outer element with its own transform, so the rotation goes on an inner one.
+  const color = categoryColor(place.category);
+  const been = place.status === "been";
+  const size = selected ? 40 : 32;
+  // MapLibre positions the outer element with its own transform, so styling goes on inner ones.
   const holder = document.createElement("button");
   holder.type = "button";
-  holder.title = place.name;
   holder.setAttribute("aria-label", place.name);
-  holder.style.cssText = `background:none;border:0;padding:0;cursor:pointer;z-index:${selected ? 2 : 1};`;
-  const pin = document.createElement("span");
-  pin.style.cssText = `width:${size}px;height:${size}px;padding:0;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};box-shadow:0 3px 10px rgba(20,20,30,.3);cursor:pointer;display:flex;align-items:center;justify-content:center;`;
-  const dot = document.createElement("span");
-  dot.style.cssText = `width:${selected ? 10 : 8}px;height:${selected ? 10 : 8}px;border-radius:50%;background:#fff;`;
-  pin.appendChild(dot);
-  holder.appendChild(pin);
+  holder.style.cssText = `background:none;border:0;padding:0;cursor:pointer;z-index:${selected ? 3 : 1};`;
+  const row = document.createElement("span");
+  row.style.cssText = "display:flex;align-items:center;gap:0;font-family:Inter,system-ui,-apple-system,sans-serif;";
+  const badge = document.createElement("span");
+  badge.style.cssText = `position:relative;flex:none;width:${size}px;height:${size}px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgba(20,20,30,.28);display:flex;align-items:center;justify-content:center;color:#fff;font-family:ionicons;font-size:${Math.round(size * 0.48)}px;line-height:1;`;
+  badge.textContent = glyph(place.category);
+  // A small corner mark tells "quero ir" from "já fomos".
+  const mark = document.createElement("span");
+  mark.style.cssText = `position:absolute;right:-5px;bottom:-4px;width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:${been ? palette.been : palette.want};color:#fff;font-family:ionicons;font-size:9px;display:flex;align-items:center;justify-content:center;`;
+  mark.textContent = String.fromCodePoint((Ionicons as unknown as { glyphMap: Record<string, number> }).glyphMap[been ? "checkmark" : "bookmark"]);
+  badge.appendChild(mark);
+  const label = document.createElement("span");
+  const rating = been && place.rating ? ` <span style="color:${palette.star}">★</span> ${place.rating.toFixed(1).replace(".", ",")}` : "";
+  label.innerHTML = `${escapeText(place.name.length > 26 ? `${place.name.slice(0, 25)}…` : place.name)}${rating}`;
+  label.style.cssText = `margin-left:-6px;padding:5px 10px 5px 12px;border-radius:0 999px 999px 0;background:${selected ? palette.text : "#fff"};color:${selected ? "#fff" : palette.text};font-size:12.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(20,20,30,.18);`;
+  row.appendChild(badge);
+  row.appendChild(label);
+  holder.appendChild(row);
   return holder;
 }
 
@@ -33,6 +60,9 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
   const holder = useRef<HTMLDivElement | null>(null);
   const map = useRef<MapLibre.Map | null>(null);
   const markers = useRef<MapLibre.Marker[]>([]);
+  const fittedFor = useRef<string>("");
+  const fitAll = useRef<() => void>(() => undefined);
+  const userMoved = useRef(false);
   const select = useRef(onSelect);
   useEffect(() => {
     select.current = onSelect;
@@ -52,15 +82,26 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
   useEffect(() => {
     if (!lib || !holder.current || map.current) return;
     const instance = new lib.Map({ container: holder.current, style: STYLE_URL, center: [CITY.longitude, CITY.latitude], zoom: 12.5, attributionControl: { compact: true } });
-    instance.addControl(new lib.NavigationControl({ showCompass: false }), "bottom-right");
+    // On a phone, pinching zooms and the buttons would sit under the cards.
+    if (holder.current.clientWidth >= 600) instance.addControl(new lib.NavigationControl({ showCompass: false }), "bottom-right");
     instance.on("click", () => select.current(null));
+    const moved = (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent) userMoved.current = true;
+    };
+    instance.on("dragstart", moved);
+    instance.on("zoomstart", moved);
     // A tile that fails to load leaves a gap; it is not worth an error screen.
     instance.on("error", () => undefined);
     map.current = instance;
-    // The tab can mount while hidden; recompute the size once it is visible.
-    const timer = setTimeout(() => instance.resize(), 250);
+    // The tab can mount while hidden; recompute the size when its box changes.
+    // Until they move the map, keep every place in view as the box settles.
+    const observer = new ResizeObserver(() => {
+      instance.resize();
+      if (!userMoved.current) fitAll.current();
+    });
+    observer.observe(holder.current);
     return () => {
-      clearTimeout(timer);
+      observer.disconnect();
       instance.remove();
       map.current = null;
     };
@@ -75,10 +116,26 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
         event.stopPropagation();
         select.current(place.id);
       });
-      return new lib.Marker({ element, anchor: "bottom", offset: [0, -4] }).setLngLat([place.longitude!, place.latitude!]).addTo(map.current!);
+      return new lib.Marker({ element, anchor: "left", offset: [-18, 0] }).setLngLat([place.longitude!, place.latitude!]).addTo(map.current!);
     });
     const selected = places.find((place) => place.id === selectedId);
-    if (selected) map.current.easeTo({ center: [selected.longitude!, selected.latitude!], duration: 400 });
+    if (selected) {
+      map.current.easeTo({ center: [selected.longitude!, selected.latitude!], zoom: Math.max(map.current.getZoom(), 14.5), duration: 500 });
+      return;
+    }
+    // Frame every place when the set of places changes, so none starts off screen.
+    const instance = map.current;
+    fitAll.current = () => {
+      const box = instance.getContainer();
+      if (!places.length || box.clientWidth < 300 || box.clientHeight < 300) return;
+      const bounds = new lib.LngLatBounds();
+      places.forEach((place) => bounds.extend([place.longitude!, place.latitude!]));
+      instance.fitBounds(bounds, { padding: { top: 90, bottom: 150, left: 40, right: Math.min(170, box.clientWidth / 3) }, maxZoom: 15, duration: 0 });
+    };
+    const key = places.map((place) => place.id).join(",");
+    if (fittedFor.current === key) return;
+    fittedFor.current = key;
+    fitAll.current();
   }, [lib, places, selectedId]);
 
   return (

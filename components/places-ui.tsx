@@ -201,6 +201,18 @@ function Meta({ icon, text }: { icon: string; text: string }) {
   );
 }
 
+export function TagLine({ tags }: { tags: string[] }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+      {tags.map((tag) => (
+        <View key={tag} style={{ backgroundColor: palette.brandSoft, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 }}>
+          <Text style={{ color: palette.brand, fontSize: 11.5, fontWeight: "600" }}>#{tag}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function PlaceCard({ place, onPress, action }: { place: Place; onPress?: () => void; action?: ReactNode }) {
   const price = formatPrice(place.avgPrice);
   return (
@@ -221,6 +233,7 @@ export function PlaceCard({ place, onPress, action }: { place: Place; onPress?: 
               {place.visits.length > 1 && <Meta icon="book-outline" text={`${place.visits.length} visitas`} />}
             </View>
             {place.status === "been" && place.visitedOn ? <Meta icon="calendar-outline" text={`Fomos em ${formatDay(place.visitedOn)}`} /> : place.address ? <Meta icon="location-outline" text={place.address} /> : null}
+            {place.tags.length > 0 && <TagLine tags={place.tags} />}
           </View>
           {action}
         </View>
@@ -270,14 +283,15 @@ export function FieldLabel({ children }: { children: string }) {
   return <Text style={{ color: palette.text, fontSize: 13, fontWeight: "600" }}>{children}</Text>;
 }
 
-export function Field({ label, value, onChangeText, placeholder, keyboardType = "default", multiline = false, right }: { label: string; value: string; onChangeText: (value: string) => void; placeholder?: string; keyboardType?: "default" | "decimal-pad"; multiline?: boolean; right?: ReactNode }) {
+export function Field({ label, value, onChangeText, placeholder, keyboardType = "default", multiline = false, right, onSubmit }: { label?: string; value: string; onChangeText: (value: string) => void; placeholder?: string; keyboardType?: "default" | "decimal-pad"; multiline?: boolean; right?: ReactNode; onSubmit?: () => void }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 7 }}>
-      <FieldLabel>{label}</FieldLabel>
+      {!!label && <FieldLabel>{label}</FieldLabel>}
       <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
         <TextInput
           value={value}
+          onSubmitEditing={onSubmit}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={palette.faint}

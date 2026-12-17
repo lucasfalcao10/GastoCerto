@@ -13,6 +13,8 @@ export type Visit = {
   comment: string;
   /** Spent per person, in reais. */
   spent: number | null;
+  /** What the two spent together, in reais. Older visits only have `spent`. */
+  total?: number | null;
   /** Rating from 1 to 5 by member id. */
   ratings: Record<string, number>;
   photoIds: string[];
@@ -36,9 +38,11 @@ export type Place = {
   visitedOn: string | null;
   osmId: string | null;
   visits: Visit[];
+  /** The couple's own labels, such as "date" or "barato". */
+  tags: string[];
   createdAt: string;
 };
-export type PlaceDraft = Omit<Place, "id" | "createdAt" | "rating" | "ratings" | "visits"> & { ratings?: Record<string, number>; visits?: Visit[] };
+export type PlaceDraft = Omit<Place, "id" | "createdAt" | "rating" | "ratings" | "visits" | "tags"> & { ratings?: Record<string, number>; visits?: Visit[]; tags?: string[] };
 export type Member = { id: string; name: string; photoURL: string | null };
 export type VisitDraft = Omit<Visit, "id" | "photoIds" | "createdBy">;
 
@@ -117,7 +121,28 @@ export function normalizePlace(raw: Partial<Place> & { id: string }): Place {
     ratings,
     rating: averageRating(ratings),
     visits: raw.visits ?? [],
+    tags: raw.tags ?? [],
   };
+}
+
+/** Tags offered before the couple has made their own. */
+export const SUGGESTED_TAGS = ["date", "barato", "aniversário", "com amigos", "especial", "fim de semana"];
+
+/** Every tag in use, most used first, followed by the suggestions not used yet. */
+export function allTags(places: Place[]) {
+  const counts = new Map<string, number>();
+  places.forEach((place) => place.tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)));
+  const used = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([tag]) => tag);
+  return [...used, ...SUGGESTED_TAGS.filter((tag) => !counts.has(tag))];
+}
+export function cleanTag(text: string) {
+  return text.trim().replace(/^#/, "").replace(/\s+/g, " ").toLowerCase().slice(0, 24);
+}
+
+/** What the two spent on a visit; older visits saved only the amount per person. */
+export function visitTotal(visit: Visit) {
+  if (visit.total !== undefined && visit.total !== null) return visit.total;
+  return visit.spent === null ? null : visit.spent * 2;
 }
 
 function toStored(place: Place) {
@@ -238,7 +263,8 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   const savePhoto = useCallback(async (photoId: string, data: string, placeId: string) => {
     photoCache.current.set(photoId, data);
     const current = cloudRef.current;
-    if (current) await setDoc(doc(current.db, LISTS, current.listId, "photos", photoId), { data, placeId, createdBy: current.uid, createdAt: new Date().toISOString() });
+    // Firestore keeps the write offline and sends it later, so don't wait for the server.
+    if (current) setDoc(doc(current.db, LISTS, current.listId, "photos", photoId), { data, placeId, createdBy: current.uid, createdAt: new Date().toISOString() }).catch(() => undefined);
     else await AsyncStorage.setItem(PHOTO_KEY + photoId, data);
   }, []);
 
