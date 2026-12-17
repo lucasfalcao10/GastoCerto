@@ -59,7 +59,7 @@ function pinElement(place: Place, selected: boolean) {
   const label = document.createElement("span");
   const rating = been && place.rating ? ` <span style="color:${palette.star}">★</span> ${place.rating.toFixed(1).replace(".", ",")}` : "";
   label.innerHTML = `${escapeText(place.name.length > 26 ? `${place.name.slice(0, 25)}…` : place.name)}${rating}`;
-  label.style.cssText = `margin-left:-6px;padding:5px 10px 5px 12px;border-radius:0 999px 999px 0;background:${selected ? palette.text : "#fff"};color:${selected ? "#fff" : palette.text};font-size:12.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(20,20,30,.18);`;
+  label.style.cssText = `margin-left:-6px;padding:5px 10px 5px 12px;border-radius:0 999px 999px 0;background:${selected ? palette.night : "#fff"};color:${selected ? "#fff" : palette.text};font-size:12.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(20,20,30,.18);`;
   row.appendChild(badge);
   row.appendChild(label);
   holder.appendChild(row);

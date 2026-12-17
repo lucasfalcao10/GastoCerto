@@ -14,8 +14,16 @@ export default function TabLayout() {
         tabBarActiveTintColor: palette.brand,
         tabBarInactiveTintColor: palette.muted,
         tabBarButton: HapticTab,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
-        tabBarStyle: { paddingTop: 8, paddingBottom: bottomPadding, height: 64 + bottomPadding, backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 },
+        tabBarLabelStyle: { fontSize: 11.5, fontWeight: "700", marginTop: 2 },
+        tabBarStyle: {
+          paddingTop: 8,
+          paddingBottom: bottomPadding,
+          height: 66 + bottomPadding,
+          backgroundColor: palette.surface,
+          borderTopColor: palette.border,
+          borderTopWidth: 1,
+          ...(Platform.OS === "web" ? ({ boxShadow: "0 -6px 24px rgba(39,19,47,0.05)" } as object) : null),
+        },
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Quero ir", tabBarIcon: ({ color, focused }) => <Icon name={focused ? "bookmark" : "bookmark-outline"} size={21} color={String(color)} /> }} />

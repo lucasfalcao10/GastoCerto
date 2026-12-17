@@ -69,7 +69,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (tag
         onSubmit={create}
         placeholder="Criar tag, ex.: rodízio"
         right={
-          <Pressable accessibilityLabel="Criar tag" onPress={create} disabled={!cleanTag(text)} style={[{ height: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, opacity: cleanTag(text) ? 1 : 0.5 }, shadow]}>
+          <Pressable accessibilityLabel="Criar tag" onPress={create} disabled={!cleanTag(text)} style={[{ height: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: palette.surface, borderWidth: 1.5, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, opacity: cleanTag(text) ? 1 : 0.5 }, shadow]}>
             <Icon name="add" size={18} color={palette.brand} />
             <Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>Criar</Text>
           </Pressable>
@@ -167,7 +167,7 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
         onChangeText={(address) => set({ address, latitude: null, longitude: null })}
         placeholder="Rua, número, bairro"
         right={
-          <Pressable accessibilityLabel="Localizar no mapa" onPress={locate} style={[{ height: 48, paddingHorizontal: 12, borderRadius: 12, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6 }, shadow]}>
+          <Pressable accessibilityLabel="Localizar no mapa" onPress={locate} style={[{ height: 50, paddingHorizontal: 12, borderRadius: 14, backgroundColor: palette.surface, borderWidth: 1.5, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6 }, shadow]}>
             {locating ? <ActivityIndicator color={palette.brand} /> : <Icon name={draft.latitude !== null ? "checkmark-circle" : "locate-outline"} size={18} color={draft.latitude !== null ? palette.been : palette.brand} />}
             <Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>Localizar</Text>
           </Pressable>
@@ -370,7 +370,7 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
         </>
       ) : (
         <>
-          <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 16, gap: 12 }, shadow]}>
+          <View style={[{ backgroundColor: palette.surface, borderRadius: 20, padding: 16, gap: 12 }, shadow]}>
             <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Quem está na lista</Text>
             {members.map((member) => (
               <View key={member.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -381,7 +381,7 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
           </View>
           {members.length < 2 && (
             <>
-              <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 18, alignItems: "center", gap: 6 }, shadow]}>
+              <View style={[{ backgroundColor: palette.surface, borderRadius: 20, padding: 18, alignItems: "center", gap: 6 }, shadow]}>
                 <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Código da nossa lista</Text>
                 <Text selectable style={{ color: palette.brand, fontSize: 34, fontWeight: "900", letterSpacing: 6 }}>
                   {inviteCode ?? "..."}

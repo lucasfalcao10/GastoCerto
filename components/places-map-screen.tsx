@@ -56,12 +56,12 @@ function MapPlaceCard({
           alignItems: "center",
           gap: 11,
           padding: 11,
-          borderRadius: 14,
+          borderRadius: 18,
           backgroundColor: palette.surface,
-          borderWidth: selected ? 2 : 1,
+          borderWidth: 2,
           borderColor: selected
             ? categoryColor(place.category)
-            : palette.border,
+            : "transparent",
           opacity: pressed ? 0.85 : 1,
         },
         shadow,
@@ -189,8 +189,8 @@ export function PlacesMapScreen() {
   return (
     <ScreenContainer
       edges={["top", "left", "right"]}
-      containerClassName="bg-[#F4F4F6]"
-      safeAreaClassName="bg-[#F4F4F6]"
+      containerClassName="bg-[#F7F4F1]"
+      safeAreaClassName="bg-[#F7F4F1]"
     >
       <View style={{ flex: 1, flexDirection: "row" }}>
         {wide && (
@@ -266,8 +266,8 @@ export function PlacesMapScreen() {
                   width: "100%",
                   maxWidth: 460,
                   backgroundColor: palette.surface,
-                  borderRadius: 16,
-                  padding: 6,
+                  borderRadius: 18,
+                  padding: 5,
                   gap: 6,
                 },
                 shadow,
@@ -365,8 +365,8 @@ export function PlacesMapScreen() {
                       alignItems: "center",
                       justifyContent: "center",
                       backgroundColor: palette.brand,
-                      borderRadius: 12,
-                      height: 48,
+                      borderRadius: 14,
+                      height: 50,
                       opacity: pressed ? 0.85 : 1,
                     },
                     shadow,

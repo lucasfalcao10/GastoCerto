@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { PlaceDetailsSheet } from "@/components/place-details";
@@ -17,10 +17,12 @@ import {
   Chip,
   EmptyState,
   Fab,
+  Hero,
+  HeroButton,
+  HeroPill,
   Icon,
   PlaceCard,
   PrimaryButton,
-  ScreenTitle,
   SearchBox,
   SecondaryButton,
   categoryColor,
@@ -48,6 +50,7 @@ const SORT_LABELS: Record<Sort, string> = {
 export function PlaceListScreen({ status }: { status: PlaceStatus }) {
   const { places, mode, members, loginFailed } = usePlaces();
   const online = useOnline();
+  const wide = useWindowDimensions().width >= 760;
   const [priceRange, setPriceRange] = useState<PriceRange | null>(null);
   const [minRating, setMinRating] = useState<number | null>(null);
   const [tag, setTag] = useState<string | null>(null);
@@ -124,19 +127,18 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
       priced.length
     : null;
   const countLabel = `${mine.length} ${mine.length === 1 ? "lugar" : "lugares"}`;
-  const summary = [
-    countLabel,
-    isWant
-      ? null
-      : avgRating !== null
-        ? `nota média ${formatRating(Math.round(avgRating * 10) / 10)}`
-        : null,
-    avgPrice !== null
-      ? `média de ${formatPrice(Math.round(avgPrice))} por pessoa`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const visitCount = mine.reduce((sum, place) => sum + place.visits.length, 0);
+  const stats = mine.length
+    ? [
+        { value: String(mine.length), label: mine.length === 1 ? "lugar" : "lugares", icon: isWant ? "bookmark" : "heart" },
+        isWant
+          ? { value: String(new Set(mine.map((place) => place.category)).size), label: "categorias", icon: "grid" }
+          : { value: String(visitCount), label: visitCount === 1 ? "rolê" : "rolês", icon: "sparkles" },
+        isWant
+          ? { value: avgPrice !== null ? formatPrice(Math.round(avgPrice)) ?? "–" : "–", label: "por pessoa", icon: "wallet" }
+          : { value: avgRating !== null ? formatRating(Math.round(avgRating * 10) / 10) : "–", label: "nota média", icon: "star" },
+      ]
+    : undefined;
   const sortOptions: Sort[] = isWant
     ? ["recent", "cheap"]
     : ["rating", "recent", "cheap"];
@@ -152,8 +154,8 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
   return (
     <ScreenContainer
       edges={["top", "left", "right"]}
-      containerClassName="bg-[#F4F4F6]"
-      safeAreaClassName="bg-[#F4F4F6]"
+      containerClassName="bg-[#F7F4F1]"
+      safeAreaClassName="bg-[#F7F4F1]"
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -168,64 +170,92 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <BrandMark />
-          <Pressable
-            onPress={() => setSharingOpen(true)}
-            style={({ pressed }) => [
-              {
+        <Hero
+          wide={wide}
+          top={
+            <View
+              style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
-                paddingHorizontal: 12,
-                height: 36,
-                borderRadius: 18,
-                backgroundColor: palette.surface,
-                borderWidth: 1,
-                borderColor: palette.border,
-                opacity: pressed ? 0.7 : 1,
-              },
-              shadow,
-            ]}
-          >
-            {paired ? (
-              <View style={{ flexDirection: "row" }}>
-                {members.slice(0, 2).map((member, index) => (
-                  <View
-                    key={member.id}
-                    style={{
-                      marginLeft: index ? -8 : 0,
-                      borderRadius: 12,
-                      borderWidth: 2,
-                      borderColor: palette.surface,
-                    }}
-                  >
-                    <Avatar member={member} size={22} />
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <Icon
-                name={
-                  mode === "cloud" ? "person-add-outline" : "log-in-outline"
-                }
-                size={16}
-                color={palette.text}
-              />
-            )}
-            <Text
-              style={{ color: palette.text, fontSize: 13, fontWeight: "600" }}
+                justifyContent: "space-between",
+              }}
             >
-              {shareLabel}
-            </Text>
-          </Pressable>
-        </View>
+              <BrandMark light />
+              <HeroPill
+                label={shareLabel}
+                icon={
+                  paired
+                    ? undefined
+                    : mode === "cloud"
+                      ? "person-add-outline"
+                      : "log-in-outline"
+                }
+                onPress={() => setSharingOpen(true)}
+              >
+                {paired && (
+                  <View style={{ flexDirection: "row" }}>
+                    {members.slice(0, 2).map((member, index) => (
+                      <View
+                        key={member.id}
+                        style={{
+                          marginLeft: index ? -8 : 0,
+                          borderRadius: 12,
+                          borderWidth: 2,
+                          borderColor: palette.night,
+                        }}
+                      >
+                        <Avatar member={member} size={22} />
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </HeroPill>
+            </View>
+          }
+          eyebrow={isWant ? "Próximos rolês" : "Diário do casal"}
+          title={isWant ? "Quero ir" : "Já fomos"}
+          detail={
+            mine.length
+              ? undefined
+              : isWant
+                ? "Os lugares que vocês querem conhecer em Prudente"
+                : "Os lugares que vocês já conhecem juntos"
+          }
+          stats={stats}
+          actions={
+            isWant ? (
+              <>
+                {mine.length > 1 && (
+                  <HeroButton
+                    primary
+                    icon="shuffle"
+                    label="Sortear"
+                    onPress={() => setRandomOpen(true)}
+                  />
+                )}
+                <HeroButton
+                  icon="compass-outline"
+                  label="Descobrir"
+                  onPress={() => router.push("/discover")}
+                />
+              </>
+            ) : mine.length > 0 ? (
+              <>
+                <HeroButton
+                  primary
+                  icon="calendar-outline"
+                  label="Retrospectiva"
+                  onPress={() => router.push("/retro")}
+                />
+                <HeroButton
+                  icon="map-outline"
+                  label="Ver no mapa"
+                  onPress={() => router.push("/map")}
+                />
+              </>
+            ) : undefined
+          }
+        />
 
         {!online && (
           <View
@@ -252,34 +282,6 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
             </Text>
           </View>
         )}
-
-        <ScreenTitle
-          title={isWant ? "Quero ir" : "Já fomos"}
-          subtitle={
-            mine.length
-              ? summary
-              : isWant
-                ? "Os lugares que vocês querem conhecer"
-                : "Os lugares que vocês já conhecem"
-          }
-          right={
-            isWant ? (
-              mine.length > 1 ? (
-                <TitleButton
-                  icon="shuffle"
-                  label="Sortear"
-                  onPress={() => setRandomOpen(true)}
-                />
-              ) : undefined
-            ) : mine.length > 0 ? (
-              <TitleButton
-                icon="calendar-outline"
-                label="Retrospectiva"
-                onPress={() => router.push("/retro")}
-              />
-            ) : undefined
-          }
-        />
 
         {mine.length > 3 && (
           <SearchBox
@@ -328,10 +330,8 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
             style={[
               {
                 backgroundColor: palette.surface,
-                borderRadius: 16,
-                borderWidth: 1,
-                borderColor: palette.border,
-                padding: 14,
+                borderRadius: 20,
+                padding: 16,
                 gap: 12,
               },
               shadow,
@@ -476,11 +476,10 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 4,
-                      borderWidth: 1,
-                      borderColor: palette.been,
-                      borderRadius: 18,
-                      paddingHorizontal: 11,
-                      height: 34,
+                      backgroundColor: palette.beenSoft,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      height: 36,
                       opacity: pressed ? 0.7 : 1,
                     })}
                   >
@@ -588,37 +587,5 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
         />
       )}
     </ScreenContainer>
-  );
-}
-
-function TitleButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: string;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityLabel={label}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 5,
-        paddingHorizontal: 12,
-        height: 34,
-        borderRadius: 17,
-        backgroundColor: palette.brandSoft,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Icon name={icon} size={15} color={palette.brand} />
-      <Text style={{ color: palette.brand, fontSize: 13, fontWeight: "700" }}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }

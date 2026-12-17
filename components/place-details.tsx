@@ -82,14 +82,12 @@ function Action({
       <View
         style={[
           {
-            width: 48,
-            height: 48,
-            borderRadius: 24,
+            width: 52,
+            height: 52,
+            borderRadius: 18,
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: primary ? palette.brand : palette.surface,
-            borderWidth: primary ? 0 : 1,
-            borderColor: palette.border,
           },
           shadow,
         ]}
@@ -122,16 +120,21 @@ function Section({
       style={[
         {
           backgroundColor: palette.surface,
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: palette.border,
+          borderRadius: 20,
           padding: 16,
-          gap: 10,
+          gap: 11,
         },
         shadow,
       ]}
     >
-      <Text style={{ color: palette.text, fontSize: 15, fontWeight: "700" }}>
+      <Text
+        style={{
+          color: palette.text,
+          fontSize: 16,
+          fontWeight: "700",
+          letterSpacing: -0.2,
+        }}
+      >
         {title}
       </Text>
       {children}
@@ -263,7 +266,7 @@ export function PlaceDetailsSheet({
       <View
         style={{
           height: photo ? 200 : 120,
-          borderRadius: 16,
+          borderRadius: 22,
           backgroundColor: `${color}14`,
           alignItems: "center",
           justifyContent: "center",

@@ -1,19 +1,20 @@
 // Service worker for Nossos Rolês: keeps the app, the map and the photos
 // it has already loaded, so the lists open even without internet.
 // The places themselves are kept by the app (this device or Firestore's cache).
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL = `nossosroles-shell-${VERSION}`;
 const ASSETS = "nossosroles-assets";
 const TILES = "nossosroles-tiles";
 const MEDIA = "nossosroles-media";
 const BASE = new URL(self.registration.scope).pathname; // e.g. "/GastoCerto/"
 const PAGES = ["", "been", "map", "discover", "retro"].map((page) => BASE + page);
+const FONT = BASE + "fonts/plus-jakarta-sans-latin.woff2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((cache) => Promise.allSettled(PAGES.map((page) => cache.add(page))))
+      .then((cache) => Promise.allSettled([...PAGES, FONT].map((page) => cache.add(page))))
       .then(() => self.skipWaiting()),
   );
 });

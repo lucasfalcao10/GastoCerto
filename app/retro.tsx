@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { PlaceDetailsSheet } from "@/components/place-details";
@@ -7,6 +7,8 @@ import { DiaryPhoto, PhotoViewer } from "@/components/visit-diary";
 import {
   CategoryBadge,
   EmptyState,
+  Hero,
+  HeroPill,
   Icon,
   Surface,
   categoryColor,
@@ -117,6 +119,7 @@ function Stat({
 }
 
 export default function RetroScreen() {
+  const wide = useWindowDimensions().width >= 760;
   const { places } = usePlaces();
   const entries = useMemo(() => allEntries(places), [places]);
   const [month, setMonth] = useState(() =>
@@ -191,8 +194,8 @@ export default function RetroScreen() {
   return (
     <ScreenContainer
       edges={["top", "left", "right", "bottom"]}
-      containerClassName="bg-[#F4F4F6]"
-      safeAreaClassName="bg-[#F4F4F6]"
+      containerClassName="bg-[#F7F4F1]"
+      safeAreaClassName="bg-[#F7F4F1]"
     >
       <ScrollView
         contentContainerStyle={{
@@ -206,72 +209,47 @@ export default function RetroScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Pressable
-            accessibilityLabel="Voltar"
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/been")
-            }
-            style={[
-              {
-                width: 38,
-                height: 38,
-                borderRadius: 19,
-                backgroundColor: palette.surface,
+        <Hero
+          wide={wide}
+          top={
+            <View
+              style={{
+                flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                borderWidth: 1,
-                borderColor: palette.border,
-              },
-              shadow,
-            ]}
-          >
-            <Icon name="chevron-back" size={20} color={palette.text} />
-          </Pressable>
-          <Text
-            style={{
-              color: palette.text,
-              fontSize: 26,
-              fontWeight: "800",
-              letterSpacing: -0.8,
-            }}
-          >
-            Retrospectiva
-          </Text>
-        </View>
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: palette.brand,
-            borderRadius: 18,
-            padding: 8,
-          }}
-        >
-          <MonthArrow
-            icon="chevron-back"
-            label="Mês anterior"
-            disabled={month <= oldest}
-            onPress={() => setMonth(shiftMonth(month, -1))}
-          />
-          <Text
-            style={{
-              color: palette.white,
-              fontSize: 18,
-              fontWeight: "800",
-            }}
-          >
-            {monthLabel(month)}
-          </Text>
-          <MonthArrow
-            icon="chevron-forward"
-            label="Próximo mês"
-            disabled={month >= latest}
-            onPress={() => setMonth(shiftMonth(month, 1))}
-          />
-        </View>
+                justifyContent: "space-between",
+              }}
+            >
+              <HeroPill
+                label="Voltar"
+                icon="chevron-back"
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/been")
+                }
+              />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <MonthArrow
+                  icon="chevron-back"
+                  label="Mês anterior"
+                  disabled={month <= oldest}
+                  onPress={() => setMonth(shiftMonth(month, -1))}
+                />
+                <MonthArrow
+                  icon="chevron-forward"
+                  label="Próximo mês"
+                  disabled={month >= latest}
+                  onPress={() => setMonth(shiftMonth(month, 1))}
+                />
+              </View>
+            </View>
+          }
+          eyebrow="Retrospectiva"
+          title={monthLabel(month)}
+          detail={
+            inMonth.length
+              ? `${inMonth.length} ${inMonth.length === 1 ? "rolê" : "rolês"} juntos neste mês`
+              : "Nenhum rolê registrado neste mês"
+          }
+        />
 
         {inMonth.length === 0 ? (
           <EmptyState
@@ -645,16 +623,18 @@ function MonthArrow({
       disabled={disabled}
       onPress={onPress}
       style={{
-        width: 40,
-        height: 40,
-        borderRadius: 20,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "rgba(255,255,255,0.18)",
+        backgroundColor: palette.nightRaised,
+        borderWidth: 1,
+        borderColor: palette.nightLine,
         opacity: disabled ? 0.35 : 1,
       }}
     >
-      <Icon name={icon} size={20} color={palette.white} />
+      <Icon name={icon} size={19} color={palette.nightText} />
     </Pressable>
   );
 }
