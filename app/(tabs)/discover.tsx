@@ -44,7 +44,7 @@ function highlights(item: Suggestion) {
 }
 
 export default function DiscoverScreen() {
-  const { places, addPlace } = usePlaces();
+  const { places, addPlace, deletePlace } = usePlaces();
   const [items, setItems] = useState<Suggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -84,6 +84,10 @@ export default function DiscoverScreen() {
       ),
     [places],
   );
+  const remove = (osmId: string) => {
+    const place = places.find((item) => item.osmId === osmId);
+    if (place) deletePlace(place.id);
+  };
   const counts = useMemo(
     () =>
       items.reduce<Record<string, number>>(
@@ -255,7 +259,34 @@ export default function DiscoverScreen() {
                         </Text>
                       )}
                     </View>
-                    {status ? (
+                    {status === "want" ? (
+                      <Pressable
+                        accessibilityLabel={`Remover ${item.name} de Quero ir`}
+                        onPress={() => remove(item.osmId)}
+                        style={({ pressed }) => ({
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 4,
+                          backgroundColor: palette.wantSoft,
+                          borderRadius: 18,
+                          paddingHorizontal: 11,
+                          height: 34,
+                          opacity: pressed ? 0.7 : 1,
+                        })}
+                      >
+                        <Icon name="checkmark" size={15} color={palette.want} />
+                        <Text
+                          style={{
+                            color: palette.want,
+                            fontSize: 13,
+                            fontWeight: "700",
+                          }}
+                        >
+                          Na lista
+                        </Text>
+                        <Icon name="close" size={14} color={palette.want} />
+                      </Pressable>
+                    ) : status ? (
                       <View
                         style={{
                           flexDirection: "row",

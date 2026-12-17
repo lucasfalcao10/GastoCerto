@@ -75,6 +75,7 @@ const USERS = "roles_users";
 const LISTS = "roles_lists";
 const INVITES = "roles_invites";
 const PHOTO_KEY = "nossosroles.photo.";
+const UNDO_MS = 7000;
 const LOCAL_MEMBER: Member = { id: "me", name: "Você", photoURL: null };
 
 type PlacesContextValue = {
@@ -93,6 +94,9 @@ type PlacesContextValue = {
   addPlace: (draft: PlaceDraft) => string;
   updatePlace: (id: string, changes: Partial<PlaceDraft>) => void;
   deletePlace: (id: string) => void;
+  /** The place removed in the last few seconds, which can still be brought back. */
+  lastRemoved: Place | null;
+  undoRemove: () => void;
   addVisit: (placeId: string, visit: VisitDraft, photos: string[]) => Promise<void>;
   /** Saves (or with null, removes) the place's own photo. */
   setCoverPhoto: (placeId: string, data: string | null) => Promise<void>;
@@ -198,6 +202,9 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   const localPlaces = useRef<Place[]>([]);
   const photoCache = useRef(new Map<string, string>());
   const cloudRef = useRef<Cloud | null>(null);
+  // Photos of a removed place wait a few seconds, so "Desfazer" can bring everything back.
+  const [lastRemoved, setLastRemoved] = useState<Place | null>(null);
+  const pendingRemoval = useRef<{ place: Place; timer: ReturnType<typeof setTimeout>; finish: () => void } | null>(null);
   useEffect(() => {
     cloudRef.current = cloud;
   }, [cloud]);
@@ -325,12 +332,36 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       updatePlace: (id, changes) => mutate(id, (place) => recompute({ ...place, ...changes, ratings: changes.ratings ?? place.ratings, visits: changes.visits ?? place.visits })),
       deletePlace: (id) => {
         const target = places.find((place) => place.id === id);
+        if (!target) return;
         setPlaces((current) => current.filter((place) => place.id !== id));
-        const photoIds = [...(target?.visits.flatMap((visit) => visit.photoIds) ?? []), ...(target?.coverPhotoId ? [target.coverPhotoId] : [])];
-        if (cloud) {
-          deleteDoc(doc(cloud.db, LISTS, cloud.listId, "places", id)).catch(() => undefined);
-          photoIds.forEach((photoId) => deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId)).catch(() => undefined));
-        } else photoIds.forEach((photoId) => AsyncStorage.removeItem(PHOTO_KEY + photoId).catch(() => undefined));
+        if (cloud) deleteDoc(doc(cloud.db, LISTS, cloud.listId, "places", id)).catch(() => undefined);
+        const photoIds = [...target.visits.flatMap((visit) => visit.photoIds), ...(target.coverPhotoId ? [target.coverPhotoId] : [])];
+        const dropPhotos = () => {
+          if (cloud) photoIds.forEach((photoId) => deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId)).catch(() => undefined));
+          else photoIds.forEach((photoId) => AsyncStorage.removeItem(PHOTO_KEY + photoId).catch(() => undefined));
+        };
+        // An earlier removal can no longer be undone: finish it now.
+        if (pendingRemoval.current) {
+          clearTimeout(pendingRemoval.current.timer);
+          pendingRemoval.current.finish();
+        }
+        const finish = () => {
+          dropPhotos();
+          if (pendingRemoval.current?.place.id === id) pendingRemoval.current = null;
+          setLastRemoved((current) => (current?.id === id ? null : current));
+        };
+        pendingRemoval.current = { place: target, timer: setTimeout(finish, UNDO_MS), finish };
+        setLastRemoved(target);
+      },
+      lastRemoved,
+      undoRemove: () => {
+        const pending = pendingRemoval.current;
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        pendingRemoval.current = null;
+        setLastRemoved(null);
+        setPlaces((current) => (current.some((place) => place.id === pending.place.id) ? current : [pending.place, ...current]));
+        writePlace(pending.place);
       },
       setCoverPhoto: async (placeId, data) => {
         const old = places.find((place) => place.id === placeId)?.coverPhotoId;
@@ -376,7 +407,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
         return data;
       },
     };
-  }, [cloud, hydrated, inviteCode, members, places, savePhoto, user, writePlace]);
+  }, [cloud, hydrated, inviteCode, lastRemoved, members, places, savePhoto, user, writePlace]);
   return <PlacesContext.Provider value={value}>{children}</PlacesContext.Provider>;
 }
 
