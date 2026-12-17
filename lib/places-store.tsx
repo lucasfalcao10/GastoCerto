@@ -1,8 +1,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc, writeBatch, type Firestore } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { apiCall, getMe } from "@/lib/_core/api";
+import { Platform } from "react-native";
+import { cloudConfigured, getFirebase } from "@/lib/firebase";
 
 export type PlaceStatus = "want" | "been";
+/** One outing to a place, kept in the couple's diary. */
+export type Visit = {
+  id: string;
+  date: string;
+  comment: string;
+  /** Spent per person, in reais. */
+  spent: number | null;
+  /** Rating from 1 to 5 by member id. */
+  ratings: Record<string, number>;
+  photoIds: string[];
+  createdBy: string;
+};
 export type Place = {
   id: string;
   name: string;
@@ -11,17 +26,21 @@ export type Place = {
   status: PlaceStatus;
   /** Average price per person, in reais. */
   avgPrice: number | null;
-  /** 1 to 5. */
+  /** Couple average from `ratings`, 1 to 5 with one decimal. */
   rating: number | null;
+  /** Latest rating from each person, by member id. */
+  ratings: Record<string, number>;
   notes: string;
   latitude: number | null;
   longitude: number | null;
   visitedOn: string | null;
   osmId: string | null;
+  visits: Visit[];
   createdAt: string;
 };
-export type PlaceDraft = Omit<Place, "id" | "createdAt">;
-export type PlacesUser = { id: number; openId: string; name: string | null; email: string | null };
+export type PlaceDraft = Omit<Place, "id" | "createdAt" | "rating" | "ratings" | "visits"> & { ratings?: Record<string, number>; visits?: Visit[] };
+export type Member = { id: string; name: string; photoURL: string | null };
+export type VisitDraft = Omit<Visit, "id" | "photoIds" | "createdBy">;
 
 export const CATEGORIES = ["Restaurante", "Bar", "Café", "Doces", "Lanche", "Passeio", "Cultura", "Compras", "Outro"] as const;
 export const CATEGORY_ICONS: Record<string, string> = {
@@ -39,120 +58,331 @@ export const CATEGORY_ICONS: Record<string, string> = {
 export const CITY = { name: "Presidente Prudente", latitude: -22.1256, longitude: -51.3889 };
 
 const STORAGE_KEY = "nossosroles.places.v1";
+// Prefixed so they sit apart from other apps' data in the same Firebase project.
+const USERS = "roles_users";
+const LISTS = "roles_lists";
+const INVITES = "roles_invites";
+const PHOTO_KEY = "nossosroles.photo.";
+const LOCAL_MEMBER: Member = { id: "me", name: "Você", photoURL: null };
 
-type Sharing = { inviteCode: string; memberCount: number } | null;
 type PlacesContextValue = {
   places: Place[];
   hydrated: boolean;
-  user: PlacesUser | null;
-  online: boolean;
-  sharing: Sharing;
-  addPlace: (draft: PlaceDraft) => void;
+  /** "cloud" when signed in and sharing through Firebase, "local" otherwise. */
+  mode: "local" | "cloud";
+  cloudAvailable: boolean;
+  user: Member | null;
+  members: Member[];
+  me: string;
+  inviteCode: string | null;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  joinWithCode: (code: string) => Promise<void>;
+  addPlace: (draft: PlaceDraft) => string;
   updatePlace: (id: string, changes: Partial<PlaceDraft>) => void;
   deletePlace: (id: string) => void;
-  joinWithCode: (code: string) => Promise<void>;
-  refresh: () => Promise<void>;
+  addVisit: (placeId: string, visit: VisitDraft, photos: string[]) => Promise<void>;
+  deleteVisit: (placeId: string, visitId: string) => void;
+  getPhoto: (photoId: string) => Promise<string | null>;
 };
-type Snapshot = { inviteCode: string; memberCount: number; places: Place[] };
 
 const PlacesContext = createContext<PlacesContextValue | null>(null);
 
-function makeLocalId() {
-  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function makeId(prefix: string) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
-function toPayload(place: Partial<PlaceDraft>) {
-  const { name, address, category, status, avgPrice, rating, notes, latitude, longitude, visitedOn, osmId } = place;
-  return JSON.stringify({ name, address, category, status, avgPrice, rating, notes, latitude, longitude, visitedOn, osmId });
+
+export function averageRating(ratings: Record<string, number>) {
+  const values = Object.values(ratings).filter((value) => value >= 1);
+  if (!values.length) return null;
+  return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10;
 }
+
+/** Fills fields that older saved places don't have. */
+export function normalizePlace(raw: Partial<Place> & { id: string }): Place {
+  const ratings = raw.ratings && Object.keys(raw.ratings).length ? raw.ratings : raw.rating ? { me: Math.round(raw.rating) } : {};
+  return {
+    name: "",
+    address: "",
+    category: "Outro",
+    status: "want",
+    avgPrice: null,
+    notes: "",
+    latitude: null,
+    longitude: null,
+    visitedOn: null,
+    osmId: null,
+    createdAt: new Date().toISOString(),
+    ...raw,
+    ratings,
+    rating: averageRating(ratings),
+    visits: raw.visits ?? [],
+  };
+}
+
+function toStored(place: Place) {
+  // `rating` is derived; Firestore refuses `undefined`, so drop it and keep nulls.
+  const { rating: _rating, id: _id, ...rest } = place;
+  return JSON.parse(JSON.stringify(rest)) as Omit<Place, "id" | "rating">;
+}
+
+function makeInviteCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+}
+
+/** Applies a new visit to a place: its ratings, price, date and status. */
+function withVisit(place: Place, visit: Visit): Place {
+  const visits = [...place.visits.filter((item) => item.id !== visit.id), visit].sort((a, b) => b.date.localeCompare(a.date));
+  return recompute({ ...place, visits, status: "been" });
+}
+function recompute(place: Place): Place {
+  if (!place.visits.length) return { ...place, rating: averageRating(place.ratings) };
+  // Each person's latest rating counts; the price is the average of what was spent.
+  const ratings: Record<string, number> = { ...place.ratings };
+  for (const visit of [...place.visits].reverse()) Object.assign(ratings, visit.ratings);
+  const spent = place.visits.map((visit) => visit.spent).filter((value): value is number => value !== null);
+  return {
+    ...place,
+    ratings,
+    rating: averageRating(ratings),
+    avgPrice: spent.length ? Math.round((spent.reduce((sum, value) => sum + value, 0) / spent.length) * 100) / 100 : place.avgPrice,
+    visitedOn: place.visits[0].date,
+  };
+}
+
+type Cloud = { db: Firestore; uid: string; listId: string };
 
 export function PlacesProvider({ children }: { children: ReactNode }) {
   const [places, setPlaces] = useState<Place[]>([]);
   const [hydrated, setHydrated] = useState(false);
-  const [user, setUser] = useState<PlacesUser | null>(null);
-  const [online, setOnline] = useState(false);
-  const [sharing, setSharing] = useState<Sharing>(null);
-  const onlineRef = useRef(false);
+  const [user, setUser] = useState<Member | null>(null);
+  const [cloud, setCloud] = useState<Cloud | null>(null);
+  const [members, setMembers] = useState<Member[]>([LOCAL_MEMBER]);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const localPlaces = useRef<Place[]>([]);
+  const photoCache = useRef(new Map<string, string>());
+  const cloudRef = useRef<Cloud | null>(null);
+  useEffect(() => {
+    cloudRef.current = cloud;
+  }, [cloud]);
 
-  const applySnapshot = useCallback((snapshot: Snapshot) => {
-    setSharing({ inviteCode: snapshot.inviteCode, memberCount: snapshot.memberCount });
-    setPlaces(snapshot.places);
-  }, []);
-
-  const refresh = useCallback(async () => {
-    if (!onlineRef.current) return;
-    applySnapshot(await apiCall<Snapshot>("/api/places"));
-  }, [applySnapshot]);
-
+  // Local copy first, so the app opens instantly and works without an account.
   useEffect(() => {
     let active = true;
-    (async () => {
-      let local: Place[] = [];
-      try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) local = JSON.parse(raw) as Place[];
-        if (active) setPlaces(local);
-      } catch {
-        // The local copy is only a cache.
-      }
-      try {
-        const me = await getMe();
-        if (!active || !me) return;
-        setUser(me as PlacesUser);
-        // Places saved before signing in go up to the shared list once.
-        const pending = local.filter((place) => place.id.startsWith("local-"));
-        for (const place of pending) await apiCall("/api/places", { method: "POST", body: toPayload(place) });
-        const snapshot = await apiCall<Snapshot>("/api/places");
-        if (!active) return;
-        applySnapshot(snapshot);
-        onlineRef.current = true;
-        setOnline(true);
-      } catch {
-        onlineRef.current = false;
-        setOnline(false);
-      } finally {
-        if (active) setHydrated(true);
-      }
-    })();
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const saved = (JSON.parse(raw) as Place[]).map(normalizePlace);
+        localPlaces.current = saved;
+        setPlaces(saved);
+      })
+      .catch(() => undefined)
+      .finally(() => active && setHydrated(true));
     return () => {
       active = false;
     };
-  }, [applySnapshot]);
+  }, []);
+
+  // Signed in: find or create the couple's list, then follow it live.
+  useEffect(() => {
+    const firebase = getFirebase();
+    if (!firebase) return;
+    const { auth, db } = firebase;
+    let stopList: (() => void) | null = null;
+    let stopPlaces: (() => void) | null = null;
+    const stopAuth = onAuthStateChanged(auth, async (account) => {
+      stopList?.();
+      stopPlaces?.();
+      if (!account) {
+        setUser(null);
+        setCloud(null);
+        setMembers([LOCAL_MEMBER]);
+        setInviteCode(null);
+        setPlaces(localPlaces.current);
+        return;
+      }
+      const me: Member = { id: account.uid, name: account.displayName?.split(" ")[0] || "Você", photoURL: account.photoURL };
+      setUser(me);
+      const listId = await ensureList(db, me, localPlaces.current);
+      setCloud({ db, uid: me.id, listId });
+      stopList = onSnapshot(doc(db, LISTS, listId), (snap) => {
+        const data = snap.data();
+        if (!data) return;
+        setInviteCode(data.inviteCode ?? null);
+        const info = (data.memberInfo ?? {}) as Record<string, { name: string; photoURL: string | null }>;
+        setMembers((data.members as string[]).map((id) => ({ id, name: info[id]?.name ?? "Alguém", photoURL: info[id]?.photoURL ?? null })));
+      });
+      stopPlaces = onSnapshot(collection(db, LISTS, listId, "places"), (snap) => {
+        setPlaces(snap.docs.map((item) => normalizePlace({ ...(item.data() as Partial<Place>), id: item.id })));
+      });
+    });
+    return () => {
+      stopAuth();
+      stopList?.();
+      stopPlaces?.();
+    };
+  }, []);
 
   useEffect(() => {
-    if (hydrated) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(places)).catch(() => undefined);
-  }, [hydrated, places]);
+    if (!hydrated || cloud) return;
+    localPlaces.current = places;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(places)).catch(() => undefined);
+  }, [cloud, hydrated, places]);
 
-  const value = useMemo<PlacesContextValue>(
-    () => ({
+  const writePlace = useCallback((place: Place) => {
+    const current = cloudRef.current;
+    if (current) setDoc(doc(current.db, LISTS, current.listId, "places", place.id), toStored(place)).catch(() => undefined);
+  }, []);
+
+  const savePhoto = useCallback(async (photoId: string, data: string, placeId: string) => {
+    photoCache.current.set(photoId, data);
+    const current = cloudRef.current;
+    if (current) await setDoc(doc(current.db, LISTS, current.listId, "photos", photoId), { data, placeId, createdBy: current.uid, createdAt: new Date().toISOString() });
+    else await AsyncStorage.setItem(PHOTO_KEY + photoId, data);
+  }, []);
+
+  const value = useMemo<PlacesContextValue>(() => {
+    const me = cloud?.uid ?? LOCAL_MEMBER.id;
+    const mutate = (id: string, change: (place: Place) => Place) => {
+      setPlaces((current) =>
+        current.map((place) => {
+          if (place.id !== id) return place;
+          const next = change(place);
+          writePlace(next);
+          return next;
+        }),
+      );
+    };
+    return {
       places,
       hydrated,
+      mode: cloud ? "cloud" : "local",
+      cloudAvailable: cloudConfigured && Platform.OS === "web",
       user,
-      online,
-      sharing,
-      refresh,
+      members,
+      me,
+      inviteCode,
+      signIn: async () => {
+        const firebase = getFirebase();
+        if (!firebase) throw new Error("CLOUD_UNAVAILABLE");
+        await signInWithPopup(firebase.auth, new GoogleAuthProvider());
+      },
+      signOut: async () => {
+        const firebase = getFirebase();
+        if (firebase) await firebaseSignOut(firebase.auth);
+      },
+      joinWithCode: async (rawCode) => {
+        if (!cloud) throw new Error("NOT_SIGNED_IN");
+        await joinList(cloud, rawCode, user!);
+        // The auth listener picks the new list up on the next sign-in; switch now.
+        const listId = (await getDoc(doc(cloud.db, USERS, cloud.uid))).data()?.listId as string;
+        if (listId && listId !== cloud.listId) window.location.reload();
+      },
       addPlace: (draft) => {
-        const temp: Place = { ...draft, id: makeLocalId(), createdAt: new Date().toISOString() };
-        setPlaces((current) => [temp, ...current]);
-        if (!onlineRef.current) return;
-        apiCall<Place>("/api/places", { method: "POST", body: toPayload(draft) })
-          .then((saved) => setPlaces((current) => current.map((place) => (place.id === temp.id ? saved : place))))
-          .catch(() => undefined);
+        const ratings = draft.ratings ?? {};
+        const place = normalizePlace({ ...draft, ratings, id: makeId("p"), createdAt: new Date().toISOString() });
+        setPlaces((current) => [place, ...current]);
+        writePlace(place);
+        return place.id;
       },
-      updatePlace: (id, changes) => {
-        setPlaces((current) => current.map((place) => (place.id === id ? { ...place, ...changes } : place)));
-        if (onlineRef.current && id.startsWith("server-")) apiCall(`/api/places/${id}`, { method: "PATCH", body: toPayload(changes) }).catch(() => undefined);
-      },
+      updatePlace: (id, changes) => mutate(id, (place) => recompute({ ...place, ...changes, ratings: changes.ratings ?? place.ratings, visits: changes.visits ?? place.visits })),
       deletePlace: (id) => {
+        const target = places.find((place) => place.id === id);
         setPlaces((current) => current.filter((place) => place.id !== id));
-        if (onlineRef.current && id.startsWith("server-")) apiCall(`/api/places/${id}`, { method: "DELETE" }).catch(() => undefined);
+        const photoIds = target?.visits.flatMap((visit) => visit.photoIds) ?? [];
+        if (cloud) {
+          deleteDoc(doc(cloud.db, LISTS, cloud.listId, "places", id)).catch(() => undefined);
+          photoIds.forEach((photoId) => deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId)).catch(() => undefined));
+        } else photoIds.forEach((photoId) => AsyncStorage.removeItem(PHOTO_KEY + photoId).catch(() => undefined));
       },
-      joinWithCode: async (code) => {
-        applySnapshot(await apiCall<Snapshot>("/api/places/join", { method: "POST", body: JSON.stringify({ code }) }));
+      addVisit: async (placeId, draft, photos) => {
+        const photoIds = photos.map(() => makeId("ph"));
+        const visit: Visit = { ...draft, id: makeId("v"), photoIds, createdBy: me };
+        // Photos first, so the diary never points at a photo that isn't saved.
+        await Promise.all(photos.map((data, index) => savePhoto(photoIds[index], data, placeId)));
+        mutate(placeId, (place) => withVisit(place, visit));
       },
-    }),
-    [applySnapshot, hydrated, online, places, refresh, sharing, user],
-  );
+      deleteVisit: (placeId, visitId) => {
+        const target = places.find((place) => place.id === placeId)?.visits.find((visit) => visit.id === visitId);
+        mutate(placeId, (place) => recompute({ ...place, visits: place.visits.filter((visit) => visit.id !== visitId) }));
+        target?.photoIds.forEach((photoId) => {
+          photoCache.current.delete(photoId);
+          if (cloud) deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId)).catch(() => undefined);
+          else AsyncStorage.removeItem(PHOTO_KEY + photoId).catch(() => undefined);
+        });
+      },
+      getPhoto: async (photoId) => {
+        const cached = photoCache.current.get(photoId);
+        if (cached) return cached;
+        let data: string | null = null;
+        try {
+          if (cloud) data = ((await getDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId))).data()?.data as string) ?? null;
+          else data = await AsyncStorage.getItem(PHOTO_KEY + photoId);
+        } catch {
+          data = null;
+        }
+        if (data) photoCache.current.set(photoId, data);
+        return data;
+      },
+    };
+  }, [cloud, hydrated, inviteCode, members, places, savePhoto, user, writePlace]);
   return <PlacesContext.Provider value={value}>{children}</PlacesContext.Provider>;
+}
+
+/** Returns the user's list id, creating a list (with the places saved on this device) the first time. */
+async function ensureList(db: Firestore, me: Member, local: Place[]) {
+  const userRef = doc(db, USERS, me.id);
+  const existing = (await getDoc(userRef)).data()?.listId as string | undefined;
+  if (existing) {
+    const list = await getDoc(doc(db, LISTS, existing)).catch(() => null);
+    if (list?.exists()) {
+      await updateDoc(doc(db, LISTS, existing), { [`memberInfo.${me.id}`]: { name: me.name, photoURL: me.photoURL } }).catch(() => undefined);
+      return existing;
+    }
+  }
+  const listRef = doc(collection(db, LISTS));
+  const inviteCode = makeInviteCode();
+  await setDoc(listRef, { members: [me.id], memberInfo: { [me.id]: { name: me.name, photoURL: me.photoURL } }, inviteCode, createdAt: new Date().toISOString() });
+  await setDoc(doc(db, INVITES, inviteCode), { listId: listRef.id });
+  await setDoc(userRef, { listId: listRef.id, name: me.name }, { merge: true });
+  // Bring along what was saved before signing in. Ratings made as "me" become this person's.
+  if (local.length) {
+    const batch = writeBatch(db);
+    for (const place of local) {
+      const remap = (ratings: Record<string, number>) => Object.fromEntries(Object.entries(ratings).map(([key, value]) => [key === "me" ? me.id : key, value]));
+      const moved = normalizePlace({ ...place, ratings: remap(place.ratings), visits: place.visits.map((visit) => ({ ...visit, ratings: remap(visit.ratings), createdBy: visit.createdBy === "me" ? me.id : visit.createdBy })) });
+      batch.set(doc(db, LISTS, listRef.id, "places", place.id), toStored(moved));
+    }
+    await batch.commit();
+    for (const place of local) {
+      for (const photoId of place.visits.flatMap((visit) => visit.photoIds)) {
+        const data = await AsyncStorage.getItem(PHOTO_KEY + photoId);
+        if (data) await setDoc(doc(db, LISTS, listRef.id, "photos", photoId), { data, placeId: place.id, createdBy: me.id, createdAt: new Date().toISOString() });
+      }
+    }
+  }
+  return listRef.id;
+}
+
+/** Joins the list behind an invite code, bringing this person's places along if they were alone. */
+async function joinList(cloud: Cloud, rawCode: string, me: Member) {
+  const code = rawCode.trim().toUpperCase();
+  const invite = await getDoc(doc(cloud.db, INVITES, code));
+  const targetId = invite.data()?.listId as string | undefined;
+  if (!targetId) throw new Error("INVITE_NOT_FOUND");
+  if (targetId === cloud.listId) return;
+  await updateDoc(doc(cloud.db, LISTS, targetId), { members: arrayUnion(cloud.uid), [`memberInfo.${cloud.uid}`]: { name: me.name, photoURL: me.photoURL }, joinCode: code });
+  const oldPlaces = await getDocs(collection(cloud.db, LISTS, cloud.listId, "places"));
+  const oldPhotos = await getDocs(collection(cloud.db, LISTS, cloud.listId, "photos"));
+  for (const item of oldPlaces.docs) await setDoc(doc(cloud.db, LISTS, targetId, "places", item.id), item.data());
+  for (const item of oldPhotos.docs) await setDoc(doc(cloud.db, LISTS, targetId, "photos", item.id), item.data());
+  await setDoc(doc(cloud.db, USERS, cloud.uid), { listId: targetId }, { merge: true });
+  // Clean up the old list, which only this person used.
+  for (const item of [...oldPlaces.docs, ...oldPhotos.docs]) await deleteDoc(item.ref).catch(() => undefined);
+  const old = (await getDoc(doc(cloud.db, LISTS, cloud.listId))).data();
+  if (old?.inviteCode) await deleteDoc(doc(cloud.db, INVITES, old.inviteCode)).catch(() => undefined);
+  await deleteDoc(doc(cloud.db, LISTS, cloud.listId)).catch(() => undefined);
 }
 
 export function usePlaces() {
@@ -162,11 +392,14 @@ export function usePlaces() {
 }
 
 export function emptyDraft(status: PlaceStatus = "want"): PlaceDraft {
-  return { name: "", address: "", category: "Restaurante", status, avgPrice: null, rating: null, notes: "", latitude: null, longitude: null, visitedOn: null, osmId: null };
+  return { name: "", address: "", category: "Restaurante", status, avgPrice: null, notes: "", latitude: null, longitude: null, visitedOn: null, osmId: null };
 }
 export function formatPrice(value: number | null) {
   if (value === null || value === undefined) return null;
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: value % 1 ? 2 : 0 });
+}
+export function formatRating(value: number | null) {
+  return value === null ? "—" : value.toFixed(1).replace(".", ",");
 }
 export function formatDay(value: string | null) {
   if (!value) return null;
@@ -181,4 +414,17 @@ export function parsePrice(text: string) {
   if (!clean) return null;
   const value = Number(clean);
   return Number.isFinite(value) && value >= 0 ? value : null;
+}
+/** "dd/mm/aaaa" to "aaaa-mm-dd", or null when it isn't a real date. */
+export function parseDay(text: string) {
+  const match = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return null;
+  const [, d, m, y] = match;
+  const key = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const date = new Date(`${key}T12:00:00`);
+  return Number.isNaN(date.getTime()) || date.getDate() !== Number(d) ? null : key;
+}
+export function dayText(key: string) {
+  const [y, m, d] = key.split("-");
+  return `${d}/${m}/${y}`;
 }
