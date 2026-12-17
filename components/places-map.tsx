@@ -16,7 +16,7 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
     <MapView
       ref={ref}
       style={{ flex: 1 }}
-      userInterfaceStyle="dark"
+      userInterfaceStyle="light"
       showsUserLocation={false}
       initialRegion={{ latitude: CITY.latitude, longitude: CITY.longitude, latitudeDelta: 0.09, longitudeDelta: 0.09 }}
       onPress={(event) => {
