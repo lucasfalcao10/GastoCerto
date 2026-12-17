@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import { Platform } from "react-native";
+import overpassQuery from "@/lib/overpass-query.json";
 import { CITY } from "@/lib/places-store";
 
 /**
@@ -28,7 +30,15 @@ export type Suggestion = {
   image?: string | null;
 };
 
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+// The main Overpass server is often busy; these community mirrors are tried next.
+const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
+/** Snapshot of the same query, saved at each publish by scripts/fetch-overpass.mjs. */
+const SNAPSHOT_URL = `${Constants.expoConfig?.experiments?.baseUrl ?? ""}/overpass-prudente.json`;
+const TRY_MS = 20000;
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const CACHE_KEY = "nossosroles.suggestions.v3";
 const CACHE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,14 +54,7 @@ const NATIVE_HEADERS: Record<string, string> =
     ? {}
     : { "User-Agent": "NossosRoles/1.0 (app pessoal)" };
 
-const QUERY = `[out:json][timeout:40];
-(
-  nwr["amenity"~"^(restaurant|bar|pub|cafe|ice_cream|fast_food|theatre|cinema|arts_centre)$"]["name"](${BOX.south},${BOX.west},${BOX.north},${BOX.east});
-  nwr["leisure"~"^(park|water_park)$"]["name"](${BOX.south},${BOX.west},${BOX.north},${BOX.east});
-  nwr["tourism"~"^(attraction|museum|viewpoint|zoo|gallery)$"]["name"](${BOX.south},${BOX.west},${BOX.north},${BOX.east});
-  nwr["shop"~"^(mall|bakery|confectionery|chocolate)$"]["name"](${BOX.south},${BOX.west},${BOX.north},${BOX.east});
-);
-out center tags;`;
+const QUERY = overpassQuery.query;
 
 const CUISINES: Record<string, string> = {
   italian: "italiana",
@@ -278,37 +281,67 @@ export function parseOverpass(elements: OsmElement[]): Suggestion[] {
   return result.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
-export async function loadSuggestions(force = false): Promise<Suggestion[]> {
-  if (!force) {
+async function fetchJson(url: string, init: RequestInit = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRY_MS);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()) as { elements?: OsmElement[] };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Asks the Overpass servers one after the other, each with a time limit. */
+async function fetchLive() {
+  for (const url of OVERPASS_URLS) {
     try {
-      const raw = await AsyncStorage.getItem(CACHE_KEY);
-      if (raw) {
-        const cached = JSON.parse(raw) as {
-          savedAt: number;
-          items: Suggestion[];
-        };
-        if (Date.now() - cached.savedAt < CACHE_MS && cached.items.length)
-          return cached.items;
-      }
+      const json = await fetchJson(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", ...NATIVE_HEADERS },
+        body: `data=${encodeURIComponent(QUERY)}`,
+      });
+      if (json.elements?.length) return json.elements;
     } catch {
-      // Ignore a broken cache and fetch again.
+      // Busy or offline: try the next server.
     }
   }
-  const response = await fetch(OVERPASS_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      ...NATIVE_HEADERS,
-    },
-    body: `data=${encodeURIComponent(QUERY)}`,
-  });
-  if (!response.ok) throw new Error(`Overpass ${response.status}`);
-  const json = (await response.json()) as { elements: OsmElement[] };
-  const items = parseOverpass(json.elements ?? []);
-  AsyncStorage.setItem(
-    CACHE_KEY,
-    JSON.stringify({ savedAt: Date.now(), items }),
-  ).catch(() => undefined);
+  return null;
+}
+
+async function fetchSnapshot() {
+  if (Platform.OS !== "web") return null;
+  try {
+    const json = await fetchJson(SNAPSHOT_URL);
+    return json.elements?.length ? json.elements : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Places to suggest: from this device's copy while it is recent, then from
+ * the snapshot published with the app, and only then live from Overpass.
+ * "Atualizar" (force) goes live first.
+ */
+export async function loadSuggestions(force = false): Promise<Suggestion[]> {
+  let cached: { savedAt: number; items: Suggestion[] } | null = null;
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    if (raw) cached = JSON.parse(raw);
+  } catch {
+    // Ignore a broken cache and fetch again.
+  }
+  if (!force && cached?.items.length && Date.now() - cached.savedAt < CACHE_MS) return cached.items;
+  const elements = force ? ((await fetchLive()) ?? (await fetchSnapshot())) : ((await fetchSnapshot()) ?? (await fetchLive()));
+  if (!elements) {
+    // Nothing reachable: an old copy is better than an empty screen.
+    if (cached?.items.length) return cached.items;
+    throw new Error("OVERPASS_UNAVAILABLE");
+  }
+  const items = parseOverpass(elements);
+  AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items })).catch(() => undefined);
   return items;
 }
 

@@ -1,0 +1,4 @@
+{
+  "_comment": "Overpass query for the Descobrir tab (Presidente Prudente, about 8 km around the center). Used by the app and by scripts/fetch-overpass.mjs.",
+  "query": "[out:json][timeout:60];\n(\n  nwr[\"amenity\"~\"^(restaurant|bar|pub|cafe|ice_cream|fast_food|theatre|cinema|arts_centre)$\"][\"name\"](-22.2006,-51.4689,-22.0506,-51.3089);\n  nwr[\"leisure\"~\"^(park|water_park)$\"][\"name\"](-22.2006,-51.4689,-22.0506,-51.3089);\n  nwr[\"tourism\"~\"^(attraction|museum|viewpoint|zoo|gallery)$\"][\"name\"](-22.2006,-51.4689,-22.0506,-51.3089);\n  nwr[\"shop\"~\"^(mall|bakery|confectionery|chocolate)$\"][\"name\"](-22.2006,-51.4689,-22.0506,-51.3089);\n);\nout center tags;"
+}
