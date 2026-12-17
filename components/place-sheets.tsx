@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Chip, Field, FieldLabel, Icon, PrimaryButton, SecondaryButton, Segmented, Sheet, Stars, categoryColor, palette, shadow } from "@/components/places-ui";
 import { geocode } from "@/lib/discover";
@@ -80,7 +80,20 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (tag
 
 /** Add or edit a place. */
 export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { place?: Place | null; initialStatus?: PlaceStatus; onClose: () => void }) {
-  const { addPlace, updatePlace, deletePlace } = usePlaces();
+  const { addPlace, updatePlace, deletePlace, setCoverPhoto, getPhoto } = usePlaces();
+  // undefined: unchanged; null: removed; a data URL: a new photo.
+  const [cover, setCover] = useState<string | null | undefined>(undefined);
+  const [currentCover, setCurrentCover] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(!!place);
+  useEffect(() => {
+    if (!place?.coverPhotoId) return;
+    let active = true;
+    getPhoto(place.coverPhotoId).then((data) => active && setCurrentCover(data));
+    return () => {
+      active = false;
+    };
+  }, [getPhoto, place?.coverPhotoId]);
+  const shownCover = cover === undefined ? currentCover : cover;
   const [draft, setDraft] = useState<PlaceDraft>(() => (place ? { ...place } : emptyDraft(initialStatus)));
   const [ratings, setRatings] = useState<Record<string, number>>(place?.ratings ?? {});
   const [price, setPrice] = useState(priceText(place?.avgPrice ?? null));
@@ -121,8 +134,10 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
         // Saving works without coordinates.
       }
     }
+    final = { ...final, phone: (final.phone ?? "").trim(), instagram: (final.instagram ?? "").trim(), website: (final.website ?? "").trim(), hours: (final.hours ?? "").trim() };
+    const id = place ? place.id : addPlace(final);
     if (place) updatePlace(place.id, final);
-    else addPlace(final);
+    if (cover !== undefined) await setCoverPhoto(id, cover).catch(() => undefined);
     onClose();
   };
 
@@ -166,6 +181,54 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
         </View>
       )}
       <TagPicker value={draft.tags ?? []} onChange={(tags) => set({ tags })} />
+      {moreOpen ? (
+        <View style={{ gap: 14 }}>
+          <FieldLabel>Informações do lugar</FieldLabel>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field label="Telefone" value={draft.phone ?? ""} onChangeText={(phone) => set({ phone })} placeholder="(18) 3222-0000" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="Instagram" value={draft.instagram ?? ""} onChangeText={(instagram) => set({ instagram })} placeholder="@perfil" />
+            </View>
+          </View>
+          <Field label="Horário" value={draft.hours ?? ""} onChangeText={(hours) => set({ hours })} placeholder="Ex.: ter a dom, 18h às 23h" />
+          <Field label="Site ou cardápio" value={draft.website ?? ""} onChangeText={(website) => set({ website })} placeholder="Link do site ou do cardápio" />
+          <View style={{ gap: 8 }}>
+            <FieldLabel>Foto do lugar</FieldLabel>
+            <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+              {shownCover ? (
+                <View>
+                  <Image source={{ uri: shownCover }} style={{ width: 96, height: 72, borderRadius: 12 }} />
+                  <Pressable accessibilityLabel="Tirar foto do lugar" onPress={() => setCover(null)} style={{ position: "absolute", top: -6, right: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.text, alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="close" size={14} color={palette.white} />
+                  </Pressable>
+                </View>
+              ) : null}
+              {canPickPhotos ? (
+                <Pressable
+                  accessibilityLabel="Escolher foto do lugar"
+                  onPress={async () => {
+                    const [picked] = await pickPhotos(1);
+                    if (picked) setCover(picked);
+                  }}
+                  style={{ width: 96, height: 72, borderRadius: 12, borderWidth: 1.5, borderStyle: "dashed", borderColor: palette.faint, alignItems: "center", justifyContent: "center", gap: 2 }}
+                >
+                  <Icon name="camera-outline" size={20} color={palette.muted} />
+                  <Text style={{ color: palette.muted, fontSize: 11 }}>{shownCover ? "Trocar" : "Escolher"}</Text>
+                </Pressable>
+              ) : (
+                <Text style={{ color: palette.muted, fontSize: 12 }}>Para escolher uma foto, abra o app pelo navegador.</Text>
+              )}
+            </View>
+          </View>
+        </View>
+      ) : (
+        <Pressable onPress={() => setMoreOpen(true)} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Icon name="add-circle-outline" size={17} color={palette.brand} />
+          <Text style={{ color: palette.brand, fontSize: 14, fontWeight: "700" }}>Telefone, Instagram, horário e foto</Text>
+        </Pressable>
+      )}
       <Field label="Observações" value={draft.notes} onChangeText={(notes) => set({ notes })} placeholder="O que pedir, melhor horário, quem indicou..." multiline />
       <PrimaryButton label={place ? "Salvar alterações" : "Salvar lugar"} icon="checkmark" onPress={save} disabled={!draft.name.trim()} />
       {place && (

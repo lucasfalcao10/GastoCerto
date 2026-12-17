@@ -40,6 +40,14 @@ export type Place = {
   visits: Visit[];
   /** The couple's own labels, such as "date" or "barato". */
   tags: string[];
+  /** Details the couple filled in themselves; they win over OpenStreetMap's. */
+  phone?: string;
+  instagram?: string;
+  website?: string;
+  /** Free text, e.g. "Ter a dom, 18h às 23h". */
+  hours?: string;
+  /** A photo they chose for the place, kept like the diary photos. */
+  coverPhotoId?: string | null;
   createdAt: string;
 };
 export type PlaceDraft = Omit<Place, "id" | "createdAt" | "rating" | "ratings" | "visits" | "tags"> & { ratings?: Record<string, number>; visits?: Visit[]; tags?: string[] };
@@ -86,6 +94,8 @@ type PlacesContextValue = {
   updatePlace: (id: string, changes: Partial<PlaceDraft>) => void;
   deletePlace: (id: string) => void;
   addVisit: (placeId: string, visit: VisitDraft, photos: string[]) => Promise<void>;
+  /** Saves (or with null, removes) the place's own photo. */
+  setCoverPhoto: (placeId: string, data: string | null) => Promise<void>;
   deleteVisit: (placeId: string, visitId: string) => void;
   getPhoto: (photoId: string) => Promise<string | null>;
 };
@@ -316,11 +326,25 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       deletePlace: (id) => {
         const target = places.find((place) => place.id === id);
         setPlaces((current) => current.filter((place) => place.id !== id));
-        const photoIds = target?.visits.flatMap((visit) => visit.photoIds) ?? [];
+        const photoIds = [...(target?.visits.flatMap((visit) => visit.photoIds) ?? []), ...(target?.coverPhotoId ? [target.coverPhotoId] : [])];
         if (cloud) {
           deleteDoc(doc(cloud.db, LISTS, cloud.listId, "places", id)).catch(() => undefined);
           photoIds.forEach((photoId) => deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", photoId)).catch(() => undefined));
         } else photoIds.forEach((photoId) => AsyncStorage.removeItem(PHOTO_KEY + photoId).catch(() => undefined));
+      },
+      setCoverPhoto: async (placeId, data) => {
+        const old = places.find((place) => place.id === placeId)?.coverPhotoId;
+        let photoId: string | null = null;
+        if (data) {
+          photoId = makeId("ph");
+          await savePhoto(photoId, data, placeId);
+        }
+        mutate(placeId, (place) => ({ ...place, coverPhotoId: photoId }));
+        if (old) {
+          photoCache.current.delete(old);
+          if (cloud) deleteDoc(doc(cloud.db, LISTS, cloud.listId, "photos", old)).catch(() => undefined);
+          else AsyncStorage.removeItem(PHOTO_KEY + old).catch(() => undefined);
+        }
       },
       addVisit: async (placeId, draft, photos) => {
         const photoIds = photos.map(() => makeId("ph"));
@@ -382,7 +406,7 @@ async function ensureList(db: Firestore, me: Member, local: Place[]) {
     }
     await batch.commit();
     for (const place of local) {
-      for (const photoId of place.visits.flatMap((visit) => visit.photoIds)) {
+      for (const photoId of [...place.visits.flatMap((visit) => visit.photoIds), ...(place.coverPhotoId ? [place.coverPhotoId] : [])]) {
         const data = await AsyncStorage.getItem(PHOTO_KEY + photoId);
         if (data) await setDoc(doc(db, LISTS, listRef.id, "photos", photoId), { data, placeId: place.id, createdBy: me.id, createdAt: new Date().toISOString() });
       }

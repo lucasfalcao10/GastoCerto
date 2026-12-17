@@ -9,6 +9,7 @@ App para o casal guardar os lugares que quer conhecer e os que já foi em Presid
 - **Diário**: cada visita tem data, a nota de cada um (o app mostra a média do casal), quanto deu por pessoa, comentário e até 6 fotos.
 - **Mapa**: cada lugar aparece com o ícone do tipo e o nome; o selo no canto diz se é “quero ir” ou “já fomos”. No PC, a lista fica ao lado do mapa; no celular, em cartões embaixo.
 - **Rota**: “Como chegar” no mapa (ou “Rota” nos detalhes) mostra o caminho desde onde você está, de carro, a pé ou de bike, com tempo, distância e passo a passo. As rotas vêm do servidor OSRM gratuito da FOSSGIS (routing.openstreetmap.de), que pede no máximo 1 pedido por segundo. “Navegar” abre o Google Maps para navegação por voz.
+- **Informações dos lugares**: quando o OpenStreetMap não tem endereço, o app descobre a rua e o bairro pelo ponto no mapa (Nominatim reverso, 1 pedido por segundo, guardado no aparelho). Em “Completar informações” o casal anota telefone, Instagram, horário, site/cardápio, preço e uma foto, que valem mais que os dados do OpenStreetMap.
 - **Tags**: etiquetas próprias do casal (#date, #barato, #aniversário...), usadas nos filtros e no Sortear.
 - **Gastos**: cada visita guarda o total que os dois gastaram; a Retrospectiva mostra o total do mês e os últimos 6 meses.
 - **Sem internet**: um service worker (`public/sw.js`) guarda o app, o mapa já visto e as fotos da Wikipédia. A lista vem do aparelho ou do cache do Firestore, e o que mudar offline sincroniza depois.
