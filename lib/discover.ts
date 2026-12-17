@@ -15,11 +15,22 @@ export type Suggestion = {
   longitude: number;
   cuisine: string | null;
   website: string | null;
+  instagram: string | null;
+  phone: string | null;
+  /** Raw OpenStreetMap opening_hours, e.g. "Mo-Fr 11:00-15:00". */
+  openingHours: string | null;
+  description: string | null;
+  /** Short labels such as "Delivery" or "Mesas ao ar livre". */
+  features: string[];
+  /** Links to free photos and text: "pt:Title", "Q123", a Commons file or an image URL. */
+  wikipedia?: string | null;
+  wikidata?: string | null;
+  image?: string | null;
 };
 
 const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
-const CACHE_KEY = "nossosroles.suggestions.v1";
+const CACHE_KEY = "nossosroles.suggestions.v3";
 const CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 // Box around the city, about 8 km each way from the center.
 const BOX = {
@@ -124,6 +135,109 @@ export function addressForTags(tags: Record<string, string>) {
   return [street, tags["addr:suburb"]].filter(Boolean).join(" - ");
 }
 
+function instagramUrl(raw: string | undefined) {
+  if (!raw) return null;
+  const value = raw.trim();
+  if (/^https?:\/\//.test(value)) return value;
+  return `https://www.instagram.com/${value.replace(/^@/, "")}`;
+}
+
+const FEATURES: [string, (tags: Record<string, string>) => boolean][] = [
+  ["Delivery", (tags) => tags.delivery === "yes"],
+  [
+    "Para viagem",
+    (tags) => tags.takeaway === "yes" || tags.takeaway === "only",
+  ],
+  ["Mesas ao ar livre", (tags) => tags.outdoor_seating === "yes"],
+  ["Acessível", (tags) => tags.wheelchair === "yes"],
+  [
+    "Wi-Fi",
+    (tags) => tags.internet_access === "wlan" || tags.internet_access === "yes",
+  ],
+  ["Estacionamento", (tags) => !!tags.parking || tags["parking:fee"] === "no"],
+  ["Ar-condicionado", (tags) => tags.air_conditioning === "yes"],
+  [
+    "Opção vegetariana",
+    (tags) =>
+      tags["diet:vegetarian"] === "yes" || tags["diet:vegetarian"] === "only",
+  ],
+  [
+    "Opção vegana",
+    (tags) => tags["diet:vegan"] === "yes" || tags["diet:vegan"] === "only",
+  ],
+  [
+    "Aceita cartão",
+    (tags) =>
+      tags["payment:cards"] === "yes" || tags["payment:credit_cards"] === "yes",
+  ],
+  ["Pix", (tags) => tags["payment:pix"] === "yes"],
+  ["Pet friendly", (tags) => tags.dog === "yes"],
+];
+function featuresForTags(tags: Record<string, string>) {
+  return FEATURES.filter(([, test]) => test(tags)).map(([label]) => label);
+}
+
+const DAYS: Record<string, string> = {
+  Mo: "Seg",
+  Tu: "Ter",
+  We: "Qua",
+  Th: "Qui",
+  Fr: "Sex",
+  Sa: "Sáb",
+  Su: "Dom",
+  PH: "Feriados",
+};
+/** Turns "Mo-Fr 11:00-15:00; Sa off" into readable Portuguese lines. */
+export function openingHoursLines(raw: string | null) {
+  if (!raw) return [];
+  if (raw.trim() === "24/7") return ["Aberto 24 horas"];
+  return raw
+    .split(";")
+    .map((part) =>
+      part
+        .trim()
+        .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (day) => DAYS[day])
+        .replace(/-(?=(Seg|Ter|Qua|Qui|Sex|Sáb|Dom))/g, " a ")
+        .replace(/\boff\b|\bclosed\b/g, "fechado")
+        .replace(/,(?=\S)/g, ", "),
+    )
+    .filter(Boolean);
+}
+
+/** Finds the saved OpenStreetMap info for a place added from Descobrir. */
+export async function findSuggestion(osmId: string | null) {
+  if (!osmId) return null;
+  try {
+    const items = await loadSuggestions();
+    return items.find((item) => item.osmId === osmId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens the place's Google Maps page, which has photos, reviews and often the menu. */
+export function googleMapsUrl(place: {
+  name: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  const query = [place.name, place.address, CITY.name]
+    .filter(Boolean)
+    .join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function directionsUrl(place: {
+  latitude: number | null;
+  longitude: number | null;
+  name: string;
+}) {
+  return place.latitude !== null && place.longitude !== null
+    ? `https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}`
+    : googleMapsUrl(place);
+}
+
 export function parseOverpass(elements: OsmElement[]): Suggestion[] {
   const seen = new Set<string>();
   const result: Suggestion[] = [];
@@ -145,11 +259,20 @@ export function parseOverpass(elements: OsmElement[]): Suggestion[] {
       latitude,
       longitude,
       cuisine: cuisineLabel(tags.cuisine),
-      website:
-        tags.website ||
-        tags["contact:website"] ||
-        tags["contact:instagram"] ||
+      website: tags.website || tags["contact:website"] || null,
+      instagram: instagramUrl(tags["contact:instagram"] || tags.instagram),
+      phone:
+        tags.phone ||
+        tags["contact:phone"] ||
+        tags["contact:mobile"] ||
+        tags["contact:whatsapp"] ||
         null,
+      openingHours: tags.opening_hours || null,
+      description: tags["description:pt"] || tags.description || null,
+      features: featuresForTags(tags),
+      wikipedia: tags.wikipedia || null,
+      wikidata: tags.wikidata || null,
+      image: tags.image || tags.wikimedia_commons || null,
     });
   }
   return result.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
