@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
-import { CategoryBadge, Chip, EmptyState, Icon, ScreenTitle, SecondaryButton, Surface, palette } from "@/components/places-ui";
+import { CategoryBadge, Chip, EmptyState, Icon, ScreenTitle, SearchBox, SecondaryButton, Surface, categoryColor, palette } from "@/components/places-ui";
 import { loadSuggestions, type Suggestion } from "@/lib/discover";
 import { CATEGORIES, CATEGORY_ICONS, CITY, usePlaces } from "@/lib/places-store";
 
@@ -49,22 +49,14 @@ export default function DiscoverScreen() {
     addPlace({ name: item.name, address: item.address, category: item.category, status: "want", avgPrice: null, rating: null, notes: item.cuisine ? `Cozinha: ${item.cuisine}` : "", latitude: item.latitude, longitude: item.longitude, visitedOn: null, osmId: item.osmId });
 
   return (
-    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#100F14]" safeAreaClassName="bg-[#100F14]">
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 18, paddingBottom: 30, gap: 14 }} showsVerticalScrollIndicator={false}>
-        <ScreenTitle kicker={`SUGESTÕES EM ${CITY.name.toUpperCase()}`} title="Descobrir" />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, borderRadius: 15, paddingHorizontal: 14 }}>
-          <Icon name="search" size={18} />
-          <TextInput value={search} onChangeText={(text) => { setSearch(text); setShown(PAGE); }} placeholder="Buscar por nome, comida, rua..." placeholderTextColor={palette.muted} style={{ flex: 1, color: palette.text, fontSize: 15, minHeight: 48 }} />
-          {!!search && (
-            <Pressable accessibilityLabel="Limpar busca" onPress={() => setSearch("")} hitSlop={8}>
-              <Icon name="close-circle" size={18} />
-            </Pressable>
-          )}
-        </View>
+    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#F4F4F6]" safeAreaClassName="bg-[#F4F4F6]">
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 30, gap: 14 }} showsVerticalScrollIndicator={false}>
+        <ScreenTitle title="Descobrir" subtitle={`Lugares para conhecer em ${CITY.name}`} />
+        <SearchBox value={search} onChangeText={(text) => { setSearch(text); setShown(PAGE); }} placeholder="Buscar por nome, comida ou rua" />
         {!search && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }} style={{ marginHorizontal: -18 }}>
             {CATEGORIES.filter((name) => counts[name]).map((name) => (
-              <Chip key={name} label={`${name} ${counts[name]}`} icon={CATEGORY_ICONS[name]} active={category === name} onPress={() => { setCategory(name); setShown(PAGE); }} />
+              <Chip key={name} label={name} count={counts[name]} icon={CATEGORY_ICONS[name]} active={category === name} color={categoryColor(name)} onPress={() => { setCategory(name); setShown(PAGE); }} />
             ))}
           </ScrollView>
         )}
@@ -87,19 +79,19 @@ export default function DiscoverScreen() {
           visible.slice(0, shown).map((item) => {
             const status = saved.get(item.osmId);
             return (
-              <Surface key={item.osmId} style={{ padding: 14 }}>
+              <Surface key={item.osmId} style={{ padding: 14, marginBottom: -4 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                  <CategoryBadge category={item.category} color={palette.brand} />
+                  <CategoryBadge category={item.category} />
                   <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                    <Text numberOfLines={1} style={{ color: palette.text, fontSize: 16, fontWeight: "800" }}>
+                    <Text numberOfLines={1} style={{ color: palette.text, fontSize: 16, fontWeight: "700" }}>
                       {item.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 13 }}>
                       {[item.cuisine, item.address].filter(Boolean).join(" · ") || item.category}
                     </Text>
                     {item.website && (
                       <Pressable onPress={() => Linking.openURL(item.website!.startsWith("http") ? item.website! : `https://${item.website}`).catch(() => undefined)}>
-                        <Text numberOfLines={1} style={{ color: palette.brand, fontSize: 12 }}>
+                        <Text numberOfLines={1} style={{ color: palette.brand, fontSize: 13 }}>
                           {item.website.replace(/^https?:\/\/(www\.)?/, "")}
                         </Text>
                       </Pressable>
@@ -108,12 +100,12 @@ export default function DiscoverScreen() {
                   {status ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                       <Icon name="checkmark-circle" size={16} color={status === "been" ? palette.been : palette.want} />
-                      <Text style={{ color: palette.muted, fontSize: 12, fontWeight: "700" }}>{status === "been" ? "Já fomos" : "Na lista"}</Text>
+                      <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>{status === "been" ? "Já fomos" : "Na lista"}</Text>
                     </View>
                   ) : (
-                    <Pressable onPress={() => add(item)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: palette.wantSoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
-                      <Icon name="add" size={15} color={palette.want} />
-                      <Text style={{ color: palette.want, fontSize: 12, fontWeight: "800" }}>Quero ir</Text>
+                    <Pressable accessibilityLabel={`Adicionar ${item.name} em Quero ir`} onPress={() => add(item)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: palette.brand, borderRadius: 18, paddingHorizontal: 11, height: 34, opacity: pressed ? 0.7 : 1 })}>
+                      <Icon name="add" size={16} color={palette.brand} />
+                      <Text style={{ color: palette.brand, fontSize: 13, fontWeight: "700" }}>Quero ir</Text>
                     </Pressable>
                   )}
                 </View>
@@ -122,7 +114,7 @@ export default function DiscoverScreen() {
           })}
         {!loading && visible.length > shown && <SecondaryButton label={`Ver mais (${visible.length - shown})`} icon="chevron-down" onPress={() => setShown(shown + PAGE)} />}
         {!loading && !error && (
-          <Text style={{ color: palette.muted, fontSize: 11, textAlign: "center", lineHeight: 16 }}>
+          <Text style={{ color: palette.faint, fontSize: 12, textAlign: "center", lineHeight: 17, marginTop: 6 }}>
             Sugestões do OpenStreetMap (© colaboradores do OpenStreetMap). Algum lugar pode ter fechado ou faltar na lista.
           </Text>
         )}

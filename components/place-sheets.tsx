@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { Chip, Field, Icon, PrimaryButton, SecondaryButton, Sheet, Stars, palette } from "@/components/places-ui";
+import { Chip, Field, FieldLabel, Icon, PrimaryButton, SecondaryButton, Segmented, Sheet, Stars, categoryColor, palette, shadow } from "@/components/places-ui";
 import { getLoginUrl, startOAuthLogin } from "@/constants/oauth";
 import { geocode } from "@/lib/discover";
 import { CATEGORIES, CATEGORY_ICONS, emptyDraft, parsePrice, todayKey, usePlaces, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
@@ -57,17 +57,21 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
   };
 
   return (
-    <Sheet eyebrow={place ? "EDITAR" : "NOVO LUGAR"} title={place ? place.name : "Adicionar lugar"} onClose={onClose}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Chip label="Quero ir" icon="bookmark-outline" active={draft.status === "want"} color={palette.want} onPress={() => set({ status: "want" })} />
-        <Chip label="Já fomos" icon="checkmark-circle-outline" active={draft.status === "been"} color={palette.been} onPress={() => set({ status: "been" })} />
-      </View>
+    <Sheet title={place ? "Editar lugar" : "Novo lugar"} subtitle={place ? place.name : "Um lugar que vocês querem conhecer ou já foram"} onClose={onClose}>
+      <Segmented
+        value={draft.status}
+        onChange={(status) => set({ status })}
+        options={[
+          { value: "want", label: "Quero ir" },
+          { value: "been", label: "Já fomos" },
+        ]}
+      />
       <Field label="Nome" value={draft.name} onChangeText={(name) => set({ name })} placeholder="Ex.: Pizzaria do bairro" />
       <View style={{ gap: 7 }}>
-        <Text style={{ color: palette.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1 }}>CATEGORIA</Text>
+        <FieldLabel>Categoria</FieldLabel>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {CATEGORIES.map((category) => (
-            <Chip key={category} label={category} icon={CATEGORY_ICONS[category]} active={draft.category === category} onPress={() => set({ category })} />
+            <Chip key={category} label={category} icon={CATEGORY_ICONS[category]} active={draft.category === category} color={categoryColor(category)} onPress={() => set({ category })} />
           ))}
         </ScrollView>
       </View>
@@ -77,22 +81,22 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
         onChangeText={(address) => set({ address, latitude: null, longitude: null })}
         placeholder="Rua, número, bairro"
         right={
-          <Pressable accessibilityLabel="Localizar no mapa" onPress={locate} style={{ height: 48, paddingHorizontal: 12, borderRadius: 14, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6 }}>
+          <Pressable accessibilityLabel="Localizar no mapa" onPress={locate} style={[{ height: 48, paddingHorizontal: 12, borderRadius: 12, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6 }, shadow]}>
             {locating ? <ActivityIndicator color={palette.brand} /> : <Icon name={draft.latitude !== null ? "checkmark-circle" : "locate-outline"} size={18} color={draft.latitude !== null ? palette.been : palette.brand} />}
             <Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>Localizar</Text>
           </Pressable>
         }
       />
-      {locateMessage && <Text style={{ color: palette.muted, fontSize: 12, marginTop: -8 }}>{locateMessage}</Text>}
+      {locateMessage && <Text style={{ color: draft.latitude !== null ? palette.been : palette.muted, fontSize: 12, marginTop: -10 }}>{locateMessage}</Text>}
       <Field label="Valor médio por pessoa (R$)" value={price} onChangeText={setPrice} placeholder="Ex.: 60" keyboardType="decimal-pad" />
       {draft.status === "been" && (
         <View style={{ gap: 9 }}>
-          <Text style={{ color: palette.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1 }}>NOSSA NOTA</Text>
+          <FieldLabel>Nossa nota</FieldLabel>
           <Stars value={draft.rating} size={30} onChange={(rating) => set({ rating })} />
         </View>
       )}
       <Field label="Observações" value={draft.notes} onChangeText={(notes) => set({ notes })} placeholder="O que pedir, melhor horário, quem indicou..." multiline />
-      <PrimaryButton label={place ? "Salvar alterações" : "Adicionar"} icon="checkmark" onPress={save} disabled={!draft.name.trim()} />
+      <PrimaryButton label={place ? "Salvar alterações" : "Salvar lugar"} icon="checkmark" onPress={save} disabled={!draft.name.trim()} />
       {place && (
         <SecondaryButton
           label={confirmDelete ? "Toque de novo para excluir" : "Excluir lugar"}
@@ -121,17 +125,21 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
     onClose();
   };
   return (
-    <Sheet eyebrow="FOMOS!" title={`Como foi no ${place.name}?`} onClose={onClose}>
+    <Sheet title="Como foi?" subtitle={place.name} onClose={onClose}>
       <View style={{ gap: 9 }}>
-        <Text style={{ color: palette.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1 }}>NOSSA NOTA</Text>
+        <FieldLabel>Nossa nota</FieldLabel>
         <Stars value={rating} size={34} onChange={setRating} />
       </View>
       <Field label="Quanto deu por pessoa (R$)" value={price} onChangeText={setPrice} placeholder="Ex.: 75" keyboardType="decimal-pad" />
       <Field label="Observações" value={notes} onChangeText={setNotes} placeholder="Voltaríamos? O que valeu a pena?" multiline />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Chip label="Fomos hoje" active={visitedToday} onPress={() => setVisitedToday(true)} color={palette.been} />
-        <Chip label="Sem data" active={!visitedToday} onPress={() => setVisitedToday(false)} color={palette.been} />
-      </View>
+      <Segmented
+        value={visitedToday ? "today" : "none"}
+        onChange={(value) => setVisitedToday(value === "today")}
+        options={[
+          { value: "today", label: "Fomos hoje" },
+          { value: "none", label: "Sem data" },
+        ]}
+      />
       <PrimaryButton label="Mover para Já fomos" icon="checkmark-circle" color={palette.been} onPress={save} />
     </Sheet>
   );
@@ -166,10 +174,10 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Sheet eyebrow="A DOIS" title="Lista compartilhada" onClose={onClose}>
+    <Sheet title="Lista a dois" subtitle="Vocês dois vendo os mesmos lugares" onClose={onClose}>
       {!user || !online ? (
         <>
-          <Text style={{ color: palette.text, fontSize: 15, lineHeight: 22 }}>
+          <Text style={{ color: palette.text, fontSize: 15, lineHeight: 23 }}>
             Por enquanto os lugares ficam salvos só neste aparelho. Entre com sua conta para salvar na nuvem e dividir a lista com sua namorada.
           </Text>
           {loginAvailable() ? (
@@ -180,8 +188,8 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
         </>
       ) : (
         <>
-          <View style={{ backgroundColor: palette.surface, borderRadius: 20, borderWidth: 1, borderColor: palette.border, padding: 18, alignItems: "center", gap: 6 }}>
-            <Text style={{ color: palette.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2 }}>CÓDIGO DA NOSSA LISTA</Text>
+          <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 18, alignItems: "center", gap: 6 }, shadow]}>
+            <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Código da nossa lista</Text>
             <Text selectable style={{ color: palette.brand, fontSize: 34, fontWeight: "900", letterSpacing: 6 }}>{sharing?.inviteCode ?? "..."}</Text>
             <Text style={{ color: palette.muted, fontSize: 13 }}>{sharing && sharing.memberCount > 1 ? "Vocês dois já estão nesta lista." : "Só você está nesta lista por enquanto."}</Text>
           </View>
