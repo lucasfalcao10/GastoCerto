@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react";
-import MapView, { Marker } from "react-native-maps";
-import { categoryColor } from "@/components/places-ui";
+import MapView, { Marker, Polyline } from "react-native-maps";
+import { categoryColor, palette } from "@/components/places-ui";
 import { CITY, type Place } from "@/lib/places-store";
+import type { Point, Route } from "@/lib/routing";
 
-type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void };
+type Props = { places: Place[]; selectedId: string | null; onSelect: (id: string | null) => void; route?: Route | null; user?: Point | null };
 
 /** Native map (Apple Maps on iPhone, Google Maps on Android). */
-export function PlacesMap({ places, selectedId, onSelect }: Props) {
+export function PlacesMap({ places, selectedId, onSelect, route = null, user = null }: Props) {
   const ref = useRef<MapView>(null);
   useEffect(() => {
     const selected = places.find((place) => place.id === selectedId);
@@ -17,7 +18,7 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
       ref={ref}
       style={{ flex: 1 }}
       userInterfaceStyle="light"
-      showsUserLocation={false}
+      showsUserLocation={!!user}
       initialRegion={{ latitude: CITY.latitude, longitude: CITY.longitude, latitudeDelta: 0.09, longitudeDelta: 0.09 }}
       onPress={(event) => {
         if (event.nativeEvent.action !== "marker-press") onSelect(null);
@@ -33,6 +34,7 @@ export function PlacesMap({ places, selectedId, onSelect }: Props) {
           onPress={() => onSelect(place.id)}
         />
       ))}
+      {route && <Polyline coordinates={route.coordinates.map(([longitude, latitude]) => ({ latitude, longitude }))} strokeColor={palette.brand} strokeWidth={5} />}
     </MapView>
   );
 }

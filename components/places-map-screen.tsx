@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
 import {
-  Linking,
   Pressable,
   ScrollView,
   Text,
   View,
   useWindowDimensions,
 } from "react-native";
-import { directionsUrl } from "@/lib/discover";
+import { RoutePanel, useRouting } from "@/components/route-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import { PlaceDetailsSheet } from "@/components/place-details";
 import { PlaceFormSheet, VisitSheet } from "@/components/place-sheets";
@@ -142,9 +142,49 @@ export function PlacesMapScreen() {
   const choose = (place: Place) =>
     selectedId === place.id ? setDetailsId(place.id) : setSelectedId(place.id);
 
-  const openDirections = (place: Place) => {
-    Linking.openURL(directionsUrl(place)).catch(() => undefined);
+  const routing = useRouting();
+  const startRoute = (place: {
+    name: string;
+    latitude: number | null;
+    longitude: number | null;
+  }) => {
+    if (place.latitude === null || place.longitude === null) return;
+    routing.start({
+      name: place.name,
+      latitude: place.latitude,
+      longitude: place.longitude,
+    });
   };
+  // "Rota" in a place's details opens this tab with the destination in the address.
+  const params = useLocalSearchParams<{
+    lat?: string;
+    lon?: string;
+    nome?: string;
+  }>();
+  useEffect(() => {
+    const latitude = Number(params.lat);
+    const longitude = Number(params.lon);
+    if (
+      !params.lat ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    )
+      return;
+    const timer = setTimeout(() => {
+      routing.start({ name: params.nome || "Destino", latitude, longitude });
+      setSelectedId(
+        located.find(
+          (place) =>
+            place.latitude === latitude && place.longitude === longitude,
+        )?.id ?? null,
+      );
+      router.setParams({ lat: undefined, lon: undefined, nome: undefined });
+    }, 0);
+    return () => clearTimeout(timer);
+    // Only a new destination in the address should start a route.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.lat, params.lon, params.nome]);
+  const routeOpen = !!routing.target;
 
   return (
     <ScreenContainer
@@ -206,6 +246,8 @@ export function PlacesMapScreen() {
             places={shown}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            route={routing.route}
+            user={routing.user}
           />
           <View
             pointerEvents="box-none"
@@ -267,7 +309,21 @@ export function PlacesMapScreen() {
               )}
             </View>
           </View>
-          {selected && (
+          {routeOpen && (
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 14,
+                alignItems: "center",
+                paddingHorizontal: 12,
+              }}
+            >
+              <RoutePanel routing={routing} />
+            </View>
+          )}
+          {selected && !routeOpen && (
             <View
               style={{
                 position: "absolute",
@@ -301,7 +357,7 @@ export function PlacesMapScreen() {
                   }
                 />
                 <Pressable
-                  onPress={() => openDirections(selected)}
+                  onPress={() => startRoute(selected)}
                   style={({ pressed }) => [
                     {
                       flexDirection: "row",
@@ -330,12 +386,12 @@ export function PlacesMapScreen() {
               </View>
             </View>
           )}
-          {!selected && !wide && sorted.length > 0 && (
+          {!selected && !routeOpen && !wide && sorted.length > 0 && (
             <View
               style={{ position: "absolute", left: 0, right: 0, bottom: 14 }}
             >
               <ScrollView
-                  horizontal
+                horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ gap: 10, paddingHorizontal: 12 }}
               >

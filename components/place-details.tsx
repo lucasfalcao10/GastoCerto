@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { router } from "expo-router";
 import { Image, Linking, Pressable, Text, View } from "react-native";
 import {
   Icon,
@@ -294,7 +295,20 @@ export function PlaceDetailsSheet({
           primary
           icon="navigate"
           label="Rota"
-          onPress={() => open(directionsUrl(target))}
+          onPress={() => {
+            // Shows the way on the app's own map; without a point, Google finds it.
+            if (latitude === null || longitude === null)
+              return open(directionsUrl(target));
+            onClose();
+            router.push({
+              pathname: "/map",
+              params: {
+                lat: String(latitude),
+                lon: String(longitude),
+                nome: name,
+              },
+            });
+          }}
         />
         <Action
           icon="logo-google"
