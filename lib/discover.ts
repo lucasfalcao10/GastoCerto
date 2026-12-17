@@ -359,3 +359,51 @@ export function distanceKm(
       Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
+
+const REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
+const ADDRESS_KEY = "nossosroles.address.";
+// Nominatim allows one request per second; queue them so a quick scroll never breaks that.
+let reverseQueue: Promise<unknown> = Promise.resolve();
+
+type NominatimAddress = {
+  road?: string;
+  pedestrian?: string;
+  house_number?: string;
+  suburb?: string;
+  neighbourhood?: string;
+  city_district?: string;
+  quarter?: string;
+};
+
+/** "Rua X, 123 - Bairro" from Nominatim's address parts. */
+export function formatReverseAddress(address: NominatimAddress, displayName = "") {
+  const street = address.road || address.pedestrian;
+  const area = address.suburb || address.neighbourhood || address.quarter || address.city_district;
+  if (street) return [street + (address.house_number ? `, ${address.house_number}` : ""), area].filter(Boolean).join(" - ");
+  return displayName.split(",").slice(0, 2).join(",").trim();
+}
+
+/** The street and neighbourhood at a point on the map, kept on the device once found. */
+export async function reverseGeocode(latitude: number, longitude: number): Promise<string | null> {
+  const key = `${ADDRESS_KEY}${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+  const saved = await AsyncStorage.getItem(key).catch(() => null);
+  if (saved) return saved;
+  const run = reverseQueue.then(async () => {
+    const params = new URLSearchParams({
+      lat: String(latitude),
+      lon: String(longitude),
+      format: "jsonv2",
+      zoom: "18",
+      addressdetails: "1",
+      "accept-language": "pt-BR",
+    });
+    const response = await fetch(`${REVERSE_URL}?${params.toString()}`, { headers: NATIVE_HEADERS });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { address?: NominatimAddress; display_name?: string };
+    return data.address ? formatReverseAddress(data.address, data.display_name) || null : null;
+  });
+  reverseQueue = run.catch(() => null).then(() => new Promise((resolve) => setTimeout(resolve, 1100)));
+  const found = await run.catch(() => null);
+  if (found) AsyncStorage.setItem(key, found).catch(() => undefined);
+  return found;
+}

@@ -14,12 +14,13 @@ import {
 import {
   directionsUrl,
   findSuggestion,
+  reverseGeocode,
   googleMapsUrl,
   openingHoursLines,
   type Suggestion,
 } from "@/lib/discover";
 import { loadWikiInfo, type WikiInfo } from "@/lib/wiki";
-import { MemberRatings } from "@/components/place-sheets";
+import { MemberRatings, PlaceFormSheet } from "@/components/place-sheets";
 import { VisitDiary } from "@/components/visit-diary";
 import {
   CATEGORY_ICONS,
@@ -38,6 +39,19 @@ type Props = {
   onVisit?: (place: Place) => void;
   onAdd?: (suggestion: Suggestion) => void;
 };
+
+/** "@perfil", "perfil" or a full link, as a link to the profile. */
+function instagramUrl(text: string | undefined) {
+  const value = text?.trim();
+  if (!value) return null;
+  if (/^https?:\/\//.test(value)) return value;
+  return `https://www.instagram.com/${value.replace(/^@/, "").replace(/^(www\.)?instagram\.com\//, "")}`;
+}
+function instagramHandle(url: string) {
+  return url
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//, "")
+    .replace(/\/.*$/, "");
+}
 
 function open(url: string) {
   Linking.openURL(url).catch(() => undefined);
@@ -144,7 +158,8 @@ export function PlaceDetailsSheet({
   onVisit,
   onAdd,
 }: Props) {
-  const { places } = usePlaces();
+  const { places, addPlace, updatePlace, getPhoto } = usePlaces();
+  const [editing, setEditing] = useState(false);
   const [info, setInfo] = useState<Suggestion | null>(suggestion ?? null);
   const osmId = place?.osmId ?? null;
   useEffect(() => {
@@ -174,13 +189,69 @@ export function PlaceDetailsSheet({
       : null);
   const name = saved?.name ?? info?.name ?? "";
   const category = saved?.category ?? info?.category ?? "Outro";
-  const address = saved?.address || info?.address || "";
+  const knownAddress = saved?.address || info?.address || "";
   const latitude = saved?.latitude ?? info?.latitude ?? null;
   const longitude = saved?.longitude ?? info?.longitude ?? null;
   const color = categoryColor(category);
-  const hours = openingHoursLines(info?.openingHours ?? null);
+  // What the couple filled in wins over OpenStreetMap.
+  const hours = saved?.hours
+    ? [saved.hours]
+    : openingHoursLines(info?.openingHours ?? null);
+  const phone = saved?.phone || info?.phone || null;
+  const instagram = instagramUrl(saved?.instagram) || info?.instagram || null;
+  const website = saved?.website || info?.website || null;
+
+  // No address in OpenStreetMap: look up the street at the pin, for free.
+  const [autoAddress, setAutoAddress] = useState<string | null>(null);
+  const savedId = saved?.id ?? null;
+  useEffect(() => {
+    if (knownAddress || latitude === null || longitude === null) return;
+    let active = true;
+    reverseGeocode(latitude, longitude).then((found) => {
+      if (!active || !found) return;
+      setAutoAddress(found);
+      if (savedId) updatePlace(savedId, { address: found });
+    });
+    return () => {
+      active = false;
+    };
+  }, [knownAddress, latitude, longitude, savedId, updatePlace]);
+  const address = knownAddress || autoAddress || "";
+
+  const [cover, setCover] = useState<string | null>(null);
+  const coverId = saved?.coverPhotoId ?? null;
+  useEffect(() => {
+    if (!coverId) return;
+    let active = true;
+    getPhoto(coverId).then((data) => active && setCover(data));
+    return () => {
+      active = false;
+    };
+  }, [coverId, getPhoto]);
+  const photo = (coverId ? cover : null) ?? wiki?.photo ?? null;
+  const ownPhoto = !!(coverId && cover);
   const price = formatPrice(saved?.avgPrice ?? null);
   const target = { name, address, latitude, longitude };
+  const incomplete = !phone || !instagram || hours.length === 0;
+  const complete = () => {
+    if (!saved && info)
+      addPlace({
+        name: info.name,
+        address: info.address || autoAddress || "",
+        category: info.category,
+        status: "want",
+        avgPrice: null,
+        notes: "",
+        latitude: info.latitude,
+        longitude: info.longitude,
+        visitedOn: null,
+        osmId: info.osmId,
+      });
+    setEditing(true);
+  };
+
+  if (editing && saved)
+    return <PlaceFormSheet place={saved} onClose={() => setEditing(false)} />;
 
   return (
     <Sheet
@@ -190,7 +261,7 @@ export function PlaceDetailsSheet({
     >
       <View
         style={{
-          height: wiki?.photo ? 200 : 120,
+          height: photo ? 200 : 120,
           borderRadius: 16,
           backgroundColor: `${color}14`,
           alignItems: "center",
@@ -226,10 +297,10 @@ export function PlaceDetailsSheet({
             color={color}
           />
         </View>
-        {wiki?.photo && (
+        {photo && (
           <>
             <Image
-              source={{ uri: wiki.photo }}
+              source={{ uri: photo }}
               accessibilityLabel={`Foto de ${name}`}
               resizeMode="cover"
               style={{
@@ -251,7 +322,7 @@ export function PlaceDetailsSheet({
                 textShadowRadius: 4,
               }}
             >
-              Foto: Wikimedia Commons
+              {ownPhoto ? "Foto de vocês" : "Foto: Wikimedia Commons"}
             </Text>
           </>
         )}
@@ -315,31 +386,27 @@ export function PlaceDetailsSheet({
           label="Google"
           onPress={() => open(googleMapsUrl(target))}
         />
-        {info?.instagram && (
+        {instagram && (
           <Action
             icon="logo-instagram"
             label="Instagram"
-            onPress={() => open(info.instagram!)}
+            onPress={() => open(instagram)}
           />
         )}
-        {info?.website && (
+        {website && (
           <Action
             icon="globe-outline"
             label="Site"
             onPress={() =>
-              open(
-                info.website!.startsWith("http")
-                  ? info.website!
-                  : `https://${info.website}`,
-              )
+              open(website.startsWith("http") ? website : `https://${website}`)
             }
           />
         )}
-        {info?.phone && (
+        {phone && (
           <Action
             icon="call-outline"
             label="Ligar"
-            onPress={() => open(`tel:${info.phone!.replace(/[^\d+]/g, "")}`)}
+            onPress={() => open(`tel:${phone.replace(/[^\d+]/g, "")}`)}
           />
         )}
       </View>
@@ -458,10 +525,20 @@ export function PlaceDetailsSheet({
             ))}
           </Row>
         )}
-        {info?.phone && (
+        {phone && (
           <Row icon="call-outline">
             <Text selectable style={{ color: palette.text, fontSize: 14 }}>
-              {info.phone}
+              {phone}
+            </Text>
+          </Row>
+        )}
+        {instagram && (
+          <Row icon="logo-instagram">
+            <Text
+              style={{ color: palette.text, fontSize: 14 }}
+              onPress={() => open(instagram)}
+            >
+              @{instagramHandle(instagram)}
             </Text>
           </Row>
         )}
@@ -497,10 +574,37 @@ export function PlaceDetailsSheet({
             ))}
           </View>
         )}
-        {!address && hours.length === 0 && !info?.phone && (
+        {!address && hours.length === 0 && !phone && (
           <Text style={{ color: palette.muted, fontSize: 14 }}>
             Ainda não temos endereço, horário ou telefone deste lugar.
           </Text>
+        )}
+        {(saved || info) && (
+          <Pressable
+            onPress={complete}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 2,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Icon
+              name={incomplete ? "add-circle-outline" : "create-outline"}
+              size={17}
+              color={palette.brand}
+            />
+            <Text
+              style={{ color: palette.brand, fontSize: 14, fontWeight: "700" }}
+            >
+              {incomplete
+                ? saved
+                  ? "Completar informações"
+                  : "Salvar e completar informações"
+                : "Editar informações"}
+            </Text>
+          </Pressable>
         )}
       </Section>
 
