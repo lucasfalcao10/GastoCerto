@@ -44,4 +44,5 @@ Dados © colaboradores do OpenStreetMap (ODbL).
 
 - **Cloudflare Workers (link principal):** `https://nossos-roles.lucas-foguetinho1.workers.dev`. O Cloudflare compila direto do GitHub a cada push na `main`, usando o [wrangler.jsonc](wrangler.jsonc). O build roda `pnpm run build:web` e o deploy roda `npx wrangler deploy`. O Worker no painel precisa se chamar `nossos-roles`.
 - **GitHub Pages (link antigo):** `https://lucasfalcao10.github.io/GastoCerto/`, publicado pelo workflow `.github/workflows/pages.yml`.
+- O Worker ([worker/index.ts](worker/index.ts)) repassa `/__/auth/*` para `meus-gastos-2a04e.firebaseapp.com`. Assim o login com Google acontece no próprio domínio do app, o que o Safari, o iPhone e os navegadores do WhatsApp e do Instagram exigem. No Google Cloud, o cliente OAuth precisa ter `https://nossos-roles.lucas-foguetinho1.workers.dev/__/auth/handler` como URI de redirecionamento autorizado.
 - Cada link guarda a lista do modo sem login separada. Com “Entrar com Google”, a lista é a mesma nos dois.
