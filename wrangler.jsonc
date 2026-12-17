@@ -1,0 +1,15 @@
+// Publishes the web build on Cloudflare Workers (free plan) at
+// https://nossos-roles.<conta>.workers.dev. Cloudflare builds it from GitHub
+// on every push to main: build command "pnpm run build:web", deploy command
+// "npx wrangler deploy". The Worker in the dashboard must also be named nossos-roles.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "nossos-roles",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./web-dist",
+    // /map is served from map.html; any other path opens the app.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  }
+}
