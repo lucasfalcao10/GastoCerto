@@ -66,3 +66,4 @@ Thumbs.db
 # Webdev artifacts (checkpoint zips, migrations, etc.)
 .webdev/
 web-dist/
+public/overpass-prudente.json
