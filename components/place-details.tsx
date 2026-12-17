@@ -1,0 +1,514 @@
+import { useEffect, useState } from "react";
+import { Image, Linking, Pressable, Text, View } from "react-native";
+import {
+  Icon,
+  PrimaryButton,
+  SecondaryButton,
+  Sheet,
+  Stars,
+  categoryColor,
+  palette,
+  shadow,
+} from "@/components/places-ui";
+import {
+  directionsUrl,
+  findSuggestion,
+  googleMapsUrl,
+  openingHoursLines,
+  type Suggestion,
+} from "@/lib/discover";
+import { loadWikiInfo, type WikiInfo } from "@/lib/wiki";
+import {
+  CATEGORY_ICONS,
+  formatDay,
+  formatPrice,
+  usePlaces,
+  type Place,
+} from "@/lib/places-store";
+
+type Props = {
+  /** A saved place, or a suggestion from Descobrir that is not saved yet. */
+  place?: Place | null;
+  suggestion?: Suggestion | null;
+  onClose: () => void;
+  onEdit?: (place: Place) => void;
+  onVisit?: (place: Place) => void;
+  onAdd?: (suggestion: Suggestion) => void;
+};
+
+function open(url: string) {
+  Linking.openURL(url).catch(() => undefined);
+}
+
+function Action({
+  icon,
+  label,
+  onPress,
+  primary = false,
+}: {
+  icon: string;
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex: 1,
+        minWidth: 0,
+        alignItems: "center",
+        gap: 6,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <View
+        style={[
+          {
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: primary ? palette.brand : palette.surface,
+            borderWidth: primary ? 0 : 1,
+            borderColor: palette.border,
+          },
+          shadow,
+        ]}
+      >
+        <Icon
+          name={icon}
+          size={20}
+          color={primary ? palette.white : palette.text}
+        />
+      </View>
+      <Text
+        numberOfLines={1}
+        style={{ color: palette.text, fontSize: 12, fontWeight: "600" }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: palette.surface,
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: palette.border,
+          padding: 16,
+          gap: 10,
+        },
+        shadow,
+      ]}
+    >
+      <Text style={{ color: palette.text, fontSize: 15, fontWeight: "700" }}>
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+function Row({ icon, children }: { icon: string; children: React.ReactNode }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+      <View style={{ paddingTop: 1 }}>
+        <Icon name={icon} size={17} color={palette.muted} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+    </View>
+  );
+}
+
+export function PlaceDetailsSheet({
+  place,
+  suggestion,
+  onClose,
+  onEdit,
+  onVisit,
+  onAdd,
+}: Props) {
+  const { places } = usePlaces();
+  const [info, setInfo] = useState<Suggestion | null>(suggestion ?? null);
+  const osmId = place?.osmId ?? null;
+  useEffect(() => {
+    if (suggestion || !osmId) return;
+    let active = true;
+    findSuggestion(osmId).then((found) => active && setInfo(found));
+    return () => {
+      active = false;
+    };
+  }, [osmId, suggestion]);
+
+  const [wiki, setWiki] = useState<WikiInfo | null>(null);
+  useEffect(() => {
+    if (!info) return;
+    let active = true;
+    loadWikiInfo(info).then((found) => active && setWiki(found));
+    return () => {
+      active = false;
+    };
+  }, [info]);
+
+  // A suggestion that is already on the list shows the saved place instead.
+  const saved =
+    place ??
+    (suggestion
+      ? (places.find((item) => item.osmId === suggestion.osmId) ?? null)
+      : null);
+  const name = saved?.name ?? info?.name ?? "";
+  const category = saved?.category ?? info?.category ?? "Outro";
+  const address = saved?.address || info?.address || "";
+  const latitude = saved?.latitude ?? info?.latitude ?? null;
+  const longitude = saved?.longitude ?? info?.longitude ?? null;
+  const color = categoryColor(category);
+  const hours = openingHoursLines(info?.openingHours ?? null);
+  const price = formatPrice(saved?.avgPrice ?? null);
+  const target = { name, address, latitude, longitude };
+
+  return (
+    <Sheet
+      title={name}
+      subtitle={[category, info?.cuisine].filter(Boolean).join(" · ")}
+      onClose={onClose}
+    >
+      <View
+        style={{
+          height: wiki?.photo ? 200 : 120,
+          borderRadius: 16,
+          backgroundColor: `${color}14`,
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            position: "absolute",
+            width: 220,
+            height: 220,
+            borderRadius: 110,
+            backgroundColor: `${color}12`,
+            right: -50,
+            top: -70,
+          }}
+        />
+        <View
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: 20,
+            backgroundColor: palette.surface,
+            alignItems: "center",
+            justifyContent: "center",
+            ...shadow,
+          }}
+        >
+          <Icon
+            name={CATEGORY_ICONS[category] || "location-outline"}
+            size={30}
+            color={color}
+          />
+        </View>
+        {wiki?.photo && (
+          <>
+            <Image
+              source={{ uri: wiki.photo }}
+              accessibilityLabel={`Foto de ${name}`}
+              resizeMode="cover"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+              }}
+            />
+            <Text
+              style={{
+                position: "absolute",
+                right: 10,
+                bottom: 8,
+                color: palette.white,
+                fontSize: 11,
+                textShadowColor: "rgba(0,0,0,0.6)",
+                textShadowRadius: 4,
+              }}
+            >
+              Foto: Wikimedia Commons
+            </Text>
+          </>
+        )}
+        {saved && (
+          <View
+            style={{
+              position: "absolute",
+              left: 12,
+              top: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              backgroundColor: palette.surface,
+              borderRadius: 99,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+            }}
+          >
+            <Icon
+              name={saved.status === "been" ? "checkmark-circle" : "bookmark"}
+              size={13}
+              color={saved.status === "been" ? palette.been : palette.want}
+            />
+            <Text
+              style={{ color: palette.text, fontSize: 12, fontWeight: "600" }}
+            >
+              {saved.status === "been" ? "Já fomos" : "Na lista Quero ir"}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <View
+        style={{
+          flexDirection: "row",
+          gap: 4,
+          justifyContent: "space-between",
+        }}
+      >
+        <Action
+          primary
+          icon="navigate"
+          label="Rota"
+          onPress={() => open(directionsUrl(target))}
+        />
+        <Action
+          icon="logo-google"
+          label="Google"
+          onPress={() => open(googleMapsUrl(target))}
+        />
+        {info?.instagram && (
+          <Action
+            icon="logo-instagram"
+            label="Instagram"
+            onPress={() => open(info.instagram!)}
+          />
+        )}
+        {info?.website && (
+          <Action
+            icon="globe-outline"
+            label="Site"
+            onPress={() =>
+              open(
+                info.website!.startsWith("http")
+                  ? info.website!
+                  : `https://${info.website}`,
+              )
+            }
+          />
+        )}
+        {info?.phone && (
+          <Action
+            icon="call-outline"
+            label="Ligar"
+            onPress={() => open(`tel:${info.phone!.replace(/[^\d+]/g, "")}`)}
+          />
+        )}
+      </View>
+
+      {saved && (
+        <Section title="Nossas anotações">
+          {saved.status === "been" && (
+            <Row icon="star-outline">
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
+                <Stars value={saved.rating} size={16} />
+                <Text style={{ color: palette.muted, fontSize: 14 }}>
+                  {saved.rating ? `${saved.rating} de 5` : "Sem nota"}
+                </Text>
+              </View>
+            </Row>
+          )}
+          <Row icon="pricetag-outline">
+            <Text style={{ color: palette.text, fontSize: 14 }}>
+              {price ? `${price} por pessoa` : "Valor médio ainda não anotado"}
+            </Text>
+          </Row>
+          {saved.visitedOn && (
+            <Row icon="calendar-outline">
+              <Text style={{ color: palette.text, fontSize: 14 }}>
+                Fomos em {formatDay(saved.visitedOn)}
+              </Text>
+            </Row>
+          )}
+          {!!saved.notes && (
+            <Row icon="chatbubble-outline">
+              <Text
+                style={{ color: palette.text, fontSize: 14, lineHeight: 20 }}
+              >
+                {saved.notes}
+              </Text>
+            </Row>
+          )}
+          {(onEdit || (onVisit && saved.status === "want")) && (
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              {onEdit && (
+                <View style={{ flex: 1 }}>
+                  <SecondaryButton
+                    label="Editar"
+                    icon="create-outline"
+                    onPress={() => onEdit(saved)}
+                  />
+                </View>
+              )}
+              {onVisit && saved.status === "want" && (
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton
+                    label="Fomos!"
+                    icon="checkmark"
+                    color={palette.been}
+                    onPress={() => onVisit(saved)}
+                  />
+                </View>
+              )}
+            </View>
+          )}
+        </Section>
+      )}
+
+      {!saved && suggestion && onAdd && (
+        <PrimaryButton
+          label="Adicionar em Quero ir"
+          icon="bookmark-outline"
+          onPress={() => onAdd(suggestion)}
+        />
+      )}
+
+      {!!(info?.description || wiki?.extract) && (
+        <Section title="Sobre">
+          <Text style={{ color: palette.text, fontSize: 14, lineHeight: 21 }}>
+            {info?.description || wiki?.extract}
+          </Text>
+          {!info?.description && wiki?.url && (
+            <Pressable onPress={() => open(wiki.url!)}>
+              <Text
+                style={{
+                  color: palette.brand,
+                  fontSize: 13,
+                  fontWeight: "600",
+                }}
+              >
+                Ler mais na Wikipédia
+              </Text>
+            </Pressable>
+          )}
+        </Section>
+      )}
+
+      <Section title="Informações">
+        {!!address && (
+          <Row icon="location-outline">
+            <Text style={{ color: palette.text, fontSize: 14, lineHeight: 20 }}>
+              {address}
+            </Text>
+          </Row>
+        )}
+        {hours.length > 0 && (
+          <Row icon="time-outline">
+            {hours.map((line) => (
+              <Text
+                key={line}
+                style={{ color: palette.text, fontSize: 14, lineHeight: 21 }}
+              >
+                {line}
+              </Text>
+            ))}
+          </Row>
+        )}
+        {info?.phone && (
+          <Row icon="call-outline">
+            <Text selectable style={{ color: palette.text, fontSize: 14 }}>
+              {info.phone}
+            </Text>
+          </Row>
+        )}
+        {!!info?.features.length && (
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 6,
+              marginTop: 2,
+            }}
+          >
+            {info.features.map((feature) => (
+              <View
+                key={feature}
+                style={{
+                  backgroundColor: palette.surfaceAlt,
+                  borderRadius: 99,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                }}
+              >
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontSize: 12,
+                    fontWeight: "500",
+                  }}
+                >
+                  {feature}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+        {!address && hours.length === 0 && !info?.phone && (
+          <Text style={{ color: palette.muted, fontSize: 14 }}>
+            Ainda não temos endereço, horário ou telefone deste lugar.
+          </Text>
+        )}
+      </Section>
+
+      <Pressable
+        onPress={() => open(googleMapsUrl(target))}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          padding: 14,
+          borderRadius: 16,
+          backgroundColor: palette.brandSoft,
+          opacity: pressed ? 0.8 : 1,
+        })}
+      >
+        <Icon name="images-outline" size={22} color={palette.brand} />
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{ color: palette.text, fontSize: 14, fontWeight: "700" }}
+          >
+            Fotos, avaliações e cardápio
+          </Text>
+          <Text style={{ color: palette.muted, fontSize: 13, marginTop: 2 }}>
+            Abrir a página do lugar no Google Maps
+          </Text>
+        </View>
+        <Icon name="open-outline" size={18} color={palette.brand} />
+      </Pressable>
+    </Sheet>
+  );
+}
