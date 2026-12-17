@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Chip, Field, FieldLabel, Icon, PrimaryButton, SecondaryButton, Segmented, Sheet, Stars, categoryColor, palette, shadow } from "@/components/places-ui";
 import { geocode } from "@/lib/discover";
+import { authOnSameSite } from "@/lib/firebase";
 import { canPickPhotos, pickPhotos } from "@/lib/photos";
 import { CATEGORIES, CATEGORY_ICONS, allTags, cleanTag, dayText, emptyDraft, formatPrice, formatRating, parseDay, parsePrice, todayKey, usePlaces, type Member, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
 
@@ -323,9 +324,13 @@ export function VisitSheet({ place, onClose }: { place: Place; onClose: () => vo
   );
 }
 
+const LOGIN_HELP = authOnSameSite
+  ? "Não deu pra entrar com o Google. Se abriu pelo WhatsApp ou Instagram, toque nos três pontinhos e escolha abrir no Safari ou no Chrome, e tente de novo."
+  : "Não deu pra entrar com o Google por este link. Use o link nossos-roles.lucas-foguetinho1.workers.dev, aberto no Safari ou no Chrome.";
+
 /** Sign-in and invite code for sharing one list between the couple. */
 export function ShareSheet({ onClose }: { onClose: () => void }) {
-  const { user, mode, cloudAvailable, members, me, inviteCode, signIn, signOut, joinWithCode } = usePlaces();
+  const { user, mode, cloudAvailable, members, me, inviteCode, signIn, signOut, joinWithCode, loginFailed, clearLoginFailed } = usePlaces();
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -344,12 +349,15 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
   };
   const login = async () => {
     setMessage(null);
+    clearLoginFailed();
     try {
       await signIn();
     } catch {
-      setMessage("Não deu pra entrar com o Google agora. Tente de novo.");
+      setMessage(LOGIN_HELP);
     }
   };
+  // Coming back from a Google page that failed (for example inside WhatsApp).
+  const shownMessage = message ?? (loginFailed ? LOGIN_HELP : null);
 
   return (
     <Sheet title="Lista a dois" subtitle="Vocês dois vendo e editando os mesmos lugares" onClose={onClose}>
@@ -387,7 +395,7 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
           <SecondaryButton label="Sair da conta" icon="log-out-outline" onPress={() => signOut()} />
         </>
       )}
-      {message && <Text style={{ color: palette.muted, fontSize: 13 }}>{message}</Text>}
+      {shownMessage && <Text style={{ color: palette.muted, fontSize: 13, lineHeight: 19 }}>{shownMessage}</Text>}
     </Sheet>
   );
 }

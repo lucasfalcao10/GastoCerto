@@ -1,7 +1,7 @@
 // Service worker for Nossos Rolês: keeps the app, the map and the photos
 // it has already loaded, so the lists open even without internet.
 // The places themselves are kept by the app (this device or Firestore's cache).
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `nossosroles-shell-${VERSION}`;
 const ASSETS = "nossosroles-assets";
 const TILES = "nossosroles-tiles";
@@ -89,6 +89,8 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+  // Google sign-in pages (served through worker/index.ts) must never come from a cache.
+  if (url.pathname.includes("/__/")) return;
   if (request.mode === "navigate" && url.origin === self.location.origin) {
     event.respondWith(page(request));
     return;

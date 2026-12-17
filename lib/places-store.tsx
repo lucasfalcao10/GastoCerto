@@ -1,9 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { GoogleAuthProvider, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as firebaseSignOut } from "firebase/auth";
 import { arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc, writeBatch, type Firestore } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
-import { cloudConfigured, getFirebase } from "@/lib/firebase";
+import { authOnSameSite, cloudConfigured, getFirebase } from "@/lib/firebase";
 
 export type PlaceStatus = "want" | "been";
 /** One outing to a place, kept in the couple's diary. */
@@ -89,6 +89,9 @@ type PlacesContextValue = {
   me: string;
   inviteCode: string | null;
   signIn: () => Promise<void>;
+  /** Came back from a Google sign-in page that failed. */
+  loginFailed: boolean;
+  clearLoginFailed: () => void;
   signOut: () => Promise<void>;
   joinWithCode: (code: string) => Promise<void>;
   addPlace: (draft: PlaceDraft) => string;
@@ -199,6 +202,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   const [cloud, setCloud] = useState<Cloud | null>(null);
   const [members, setMembers] = useState<Member[]>([LOCAL_MEMBER]);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [loginFailed, setLoginFailed] = useState(false);
   const localPlaces = useRef<Place[]>([]);
   const photoCache = useRef(new Map<string, string>());
   const cloudRef = useRef<Cloud | null>(null);
@@ -231,6 +235,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
     const firebase = getFirebase();
     if (!firebase) return;
     const { auth, db } = firebase;
+    getRedirectResult(auth).catch(() => setLoginFailed(true));
     let stopList: (() => void) | null = null;
     let stopPlaces: (() => void) | null = null;
     const stopAuth = onAuthStateChanged(auth, async (account) => {
@@ -309,8 +314,21 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       signIn: async () => {
         const firebase = getFirebase();
         if (!firebase) throw new Error("CLOUD_UNAVAILABLE");
-        await signInWithPopup(firebase.auth, new GoogleAuthProvider());
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        // On the app's own domain a full-page redirect works everywhere, phones included.
+        if (authOnSameSite) return signInWithRedirect(firebase.auth, provider);
+        try {
+          await signInWithPopup(firebase.auth, provider);
+        } catch (error) {
+          const code = (error as { code?: string }).code ?? "";
+          if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") return signInWithRedirect(firebase.auth, provider);
+          if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+          throw error;
+        }
       },
+      loginFailed,
+      clearLoginFailed: () => setLoginFailed(false),
       signOut: async () => {
         const firebase = getFirebase();
         if (firebase) await firebaseSignOut(firebase.auth);
@@ -407,7 +425,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
         return data;
       },
     };
-  }, [cloud, hydrated, inviteCode, lastRemoved, members, places, savePhoto, user, writePlace]);
+  }, [cloud, hydrated, inviteCode, lastRemoved, loginFailed, members, places, savePhoto, user, writePlace]);
   return <PlacesContext.Provider value={value}>{children}</PlacesContext.Provider>;
 }
 

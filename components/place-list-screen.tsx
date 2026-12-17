@@ -46,7 +46,7 @@ const SORT_LABELS: Record<Sort, string> = {
 };
 
 export function PlaceListScreen({ status }: { status: PlaceStatus }) {
-  const { places, mode, members } = usePlaces();
+  const { places, mode, members, loginFailed } = usePlaces();
   const online = useOnline();
   const [priceRange, setPriceRange] = useState<PriceRange | null>(null);
   const [minRating, setMinRating] = useState<number | null>(null);
@@ -63,6 +63,10 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
   const [creating, setCreating] = useState(false);
   const [visiting, setVisiting] = useState<Place | null>(null);
   const [sharingOpen, setSharingOpen] = useState(false);
+  // A failed Google sign-in brings the person back here; show what to do.
+  const [loginHelpSeen, setLoginHelpSeen] = useState(false);
+  const showSharing =
+    sharingOpen || (loginFailed && !loginHelpSeen && status === "want");
 
   const isWant = status === "want";
   const mine = useMemo(
@@ -565,7 +569,14 @@ export function PlaceListScreen({ status }: { status: PlaceStatus }) {
       {visiting && (
         <VisitSheet place={visiting} onClose={() => setVisiting(null)} />
       )}
-      {sharingOpen && <ShareSheet onClose={() => setSharingOpen(false)} />}
+      {showSharing && (
+        <ShareSheet
+          onClose={() => {
+            setSharingOpen(false);
+            setLoginHelpSeen(true);
+          }}
+        />
+      )}
       {randomOpen && (
         <RandomSheet
           places={mine}
