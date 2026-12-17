@@ -42,6 +42,13 @@ export default function Root({ children }: PropsWithChildren) {
               'body{background-color:#F7F4F1;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}body,div[dir],span[dir],input,textarea{font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
           }}
         />
+        {/* Picks up new versions on its own: when the app opens or comes back to the screen, it asks
+            the server which build is current and reloads once if it is not the one running. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){var re=/\\/_expo\\/static\\/js\\/web\\/entry-[0-9a-f]+\\.js/;function running(){var s=document.querySelector('script[src*="/_expo/static/js/web/entry-"]');var m=s&&s.getAttribute("src").match(re);return m&&m[0]}var busy=false;function check(){if(busy||document.visibilityState!=="visible"||!navigator.onLine)return;var mine=running();if(!mine)return;busy=true;fetch(location.pathname+"?versao="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(html){var m=html.match(re);if(!m||m[0]===mine)return;var key="nossosroles.reloadedFor";try{if(localStorage.getItem(key)===m[0])return;localStorage.setItem(key,m[0])}catch(e){}location.reload()}).catch(function(){}).then(function(){busy=false})}addEventListener("load",function(){setTimeout(check,2000)});document.addEventListener("visibilitychange",check);addEventListener("pageshow",function(e){if(e.persisted)check()})})();`,
+          }}
+        />
         {/* Keeps the app working offline. Skipped on localhost so development always gets fresh code. */}
         <script
           dangerouslySetInnerHTML={{
