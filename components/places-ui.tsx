@@ -185,7 +185,7 @@ export function RatingBadge({ rating }: { rating: number | null }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: "#FFF6DD", borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3 }}>
       <Icon name="star" size={12} color={palette.star} />
-      <Text style={{ color: "#8A6200", fontSize: 12, fontWeight: "700" }}>{rating},0</Text>
+      <Text style={{ color: "#8A6200", fontSize: 12, fontWeight: "700" }}>{rating.toFixed(1).replace(".", ",")}</Text>
     </View>
   );
 }
@@ -218,6 +218,7 @@ export function PlaceCard({ place, onPress, action }: { place: Place; onPress?: 
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <Text style={{ color: categoryColor(place.category), fontSize: 13, fontWeight: "600" }}>{place.category}</Text>
               {price && <Meta icon="pricetag-outline" text={price} />}
+              {place.visits.length > 1 && <Meta icon="book-outline" text={`${place.visits.length} visitas`} />}
             </View>
             {place.status === "been" && place.visitedOn ? <Meta icon="calendar-outline" text={`Fomos em ${formatDay(place.visitedOn)}`} /> : place.address ? <Meta icon="location-outline" text={place.address} /> : null}
           </View>

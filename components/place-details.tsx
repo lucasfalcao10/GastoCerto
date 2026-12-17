@@ -5,7 +5,6 @@ import {
   PrimaryButton,
   SecondaryButton,
   Sheet,
-  Stars,
   categoryColor,
   palette,
   shadow,
@@ -18,6 +17,8 @@ import {
   type Suggestion,
 } from "@/lib/discover";
 import { loadWikiInfo, type WikiInfo } from "@/lib/wiki";
+import { MemberRatings } from "@/components/place-sheets";
+import { VisitDiary } from "@/components/visit-diary";
 import {
   CATEGORY_ICONS,
   formatDay,
@@ -330,17 +331,8 @@ export function PlaceDetailsSheet({
 
       {saved && (
         <Section title="Nossas anotações">
-          {saved.status === "been" && (
-            <Row icon="star-outline">
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-              >
-                <Stars value={saved.rating} size={16} />
-                <Text style={{ color: palette.muted, fontSize: 14 }}>
-                  {saved.rating ? `${saved.rating} de 5` : "Sem nota"}
-                </Text>
-              </View>
-            </Row>
+          {saved.status === "been" && Object.keys(saved.ratings).length > 0 && (
+            <MemberRatings ratings={saved.ratings} size={18} />
           )}
           <Row icon="pricetag-outline">
             <Text style={{ color: palette.text, fontSize: 14 }}>
@@ -350,7 +342,9 @@ export function PlaceDetailsSheet({
           {saved.visitedOn && (
             <Row icon="calendar-outline">
               <Text style={{ color: palette.text, fontSize: 14 }}>
-                Fomos em {formatDay(saved.visitedOn)}
+                {saved.visits.length > 1
+                  ? `${saved.visits.length} visitas · a última em ${formatDay(saved.visitedOn)}`
+                  : `Fomos em ${formatDay(saved.visitedOn)}`}
               </Text>
             </Row>
           )}
@@ -363,7 +357,7 @@ export function PlaceDetailsSheet({
               </Text>
             </Row>
           )}
-          {(onEdit || (onVisit && saved.status === "want")) && (
+          {(onEdit || onVisit) && (
             <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
               {onEdit && (
                 <View style={{ flex: 1 }}>
@@ -374,11 +368,11 @@ export function PlaceDetailsSheet({
                   />
                 </View>
               )}
-              {onVisit && saved.status === "want" && (
+              {onVisit && (
                 <View style={{ flex: 1 }}>
                   <PrimaryButton
-                    label="Fomos!"
-                    icon="checkmark"
+                    label={saved.status === "want" ? "Fomos!" : "Nova visita"}
+                    icon={saved.status === "want" ? "checkmark" : "add"}
                     color={palette.been}
                     onPress={() => onVisit(saved)}
                   />
@@ -386,6 +380,12 @@ export function PlaceDetailsSheet({
               )}
             </View>
           )}
+        </Section>
+      )}
+
+      {saved && saved.visits.length > 0 && (
+        <Section title="Diário do casal">
+          <VisitDiary place={saved} />
         </Section>
       )}
 

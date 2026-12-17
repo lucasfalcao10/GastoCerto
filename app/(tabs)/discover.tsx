@@ -113,7 +113,6 @@ export default function DiscoverScreen() {
       category: item.category,
       status: "want",
       avgPrice: null,
-      rating: null,
       notes: "",
       latitude: item.latitude,
       longitude: item.longitude,

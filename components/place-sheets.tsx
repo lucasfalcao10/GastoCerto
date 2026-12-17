@@ -1,18 +1,53 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Chip, Field, FieldLabel, Icon, PrimaryButton, SecondaryButton, Segmented, Sheet, Stars, categoryColor, palette, shadow } from "@/components/places-ui";
-import { getLoginUrl, startOAuthLogin } from "@/constants/oauth";
 import { geocode } from "@/lib/discover";
-import { CATEGORIES, CATEGORY_ICONS, emptyDraft, parsePrice, todayKey, usePlaces, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
+import { canPickPhotos, pickPhotos } from "@/lib/photos";
+import { CATEGORIES, CATEGORY_ICONS, dayText, emptyDraft, formatRating, parseDay, parsePrice, todayKey, usePlaces, type Member, type Place, type PlaceDraft, type PlaceStatus } from "@/lib/places-store";
 
 function priceText(value: number | null) {
   return value === null ? "" : String(value).replace(".", ",");
+}
+
+export function Avatar({ member, size = 28 }: { member: Member; size?: number }) {
+  if (member.photoURL) return <Image source={{ uri: member.photoURL }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: palette.brandSoft, alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ color: palette.brand, fontSize: size * 0.42, fontWeight: "700" }}>{member.name.slice(0, 1).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+/** One row of stars for each person in the list, with the couple average. */
+export function MemberRatings({ ratings, onChange, size = 26 }: { ratings: Record<string, number>; onChange?: (memberId: string, value: number) => void; size?: number }) {
+  const { members, me } = usePlaces();
+  const values = members.map((member) => ratings[member.id]).filter(Boolean);
+  const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  return (
+    <View style={{ gap: 12 }}>
+      {members.map((member) => (
+        <View key={member.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Avatar member={member} />
+          <Text style={{ color: palette.text, fontSize: 14, fontWeight: "600", width: 78 }} numberOfLines={1}>
+            {member.id === me && members.length > 1 ? "Você" : member.name}
+          </Text>
+          <Stars value={ratings[member.id] ?? null} size={size} onChange={onChange ? (value) => onChange(member.id, value) : undefined} />
+        </View>
+      ))}
+      {members.length > 1 && (
+        <Text style={{ color: palette.muted, fontSize: 13 }}>
+          Média do casal: <Text style={{ color: palette.text, fontWeight: "700" }}>{average === null ? "—" : `${formatRating(Math.round(average * 10) / 10)} ★`}</Text>
+        </Text>
+      )}
+    </View>
+  );
 }
 
 /** Add or edit a place. */
 export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { place?: Place | null; initialStatus?: PlaceStatus; onClose: () => void }) {
   const { addPlace, updatePlace, deletePlace } = usePlaces();
   const [draft, setDraft] = useState<PlaceDraft>(() => (place ? { ...place } : emptyDraft(initialStatus)));
+  const [ratings, setRatings] = useState<Record<string, number>>(place?.ratings ?? {});
   const [price, setPrice] = useState(priceText(place?.avgPrice ?? null));
   const [locating, setLocating] = useState(false);
   const [locateMessage, setLocateMessage] = useState<string | null>(place?.latitude ? "Já está no mapa." : null);
@@ -39,7 +74,7 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
 
   const save = async () => {
     if (!draft.name.trim()) return;
-    let final: PlaceDraft = { ...draft, name: draft.name.trim(), address: draft.address.trim(), notes: draft.notes.trim(), avgPrice: parsePrice(price) };
+    let final: PlaceDraft = { ...draft, name: draft.name.trim(), address: draft.address.trim(), notes: draft.notes.trim(), avgPrice: parsePrice(price), ratings: draft.status === "been" ? ratings : (place?.ratings ?? {}) };
     if (final.status === "been" && !final.visitedOn) final = { ...final, visitedOn: todayKey() };
     if (final.status === "want") final = { ...final, visitedOn: null };
     // Try to put it on the map on save when nobody pressed "Localizar".
@@ -90,9 +125,9 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
       {locateMessage && <Text style={{ color: draft.latitude !== null ? palette.been : palette.muted, fontSize: 12, marginTop: -10 }}>{locateMessage}</Text>}
       <Field label="Valor médio por pessoa (R$)" value={price} onChangeText={setPrice} placeholder="Ex.: 60" keyboardType="decimal-pad" />
       {draft.status === "been" && (
-        <View style={{ gap: 9 }}>
-          <FieldLabel>Nossa nota</FieldLabel>
-          <Stars value={draft.rating} size={30} onChange={(rating) => set({ rating })} />
+        <View style={{ gap: 10 }}>
+          <FieldLabel>Notas</FieldLabel>
+          <MemberRatings ratings={ratings} onChange={(id, value) => setRatings((current) => ({ ...current, [id]: value }))} />
         </View>
       )}
       <Field label="Observações" value={draft.notes} onChangeText={(notes) => set({ notes })} placeholder="O que pedir, melhor horário, quem indicou..." multiline />
@@ -113,50 +148,81 @@ export function PlaceFormSheet({ place, initialStatus = "want", onClose }: { pla
   );
 }
 
-/** Moves a place from "Quero ir" to "Já fomos" and asks for the rating. */
+const MAX_PHOTOS = 6;
+
+/** Records a visit in the diary: date, each one's rating, what was spent, a comment and photos. */
 export function VisitSheet({ place, onClose }: { place: Place; onClose: () => void }) {
-  const { updatePlace } = usePlaces();
-  const [rating, setRating] = useState<number | null>(place.rating);
-  const [price, setPrice] = useState(priceText(place.avgPrice));
-  const [notes, setNotes] = useState(place.notes);
-  const [visitedToday, setVisitedToday] = useState(true);
-  const save = () => {
-    updatePlace(place.id, { status: "been", rating, avgPrice: parsePrice(price), notes: notes.trim(), visitedOn: visitedToday ? todayKey() : place.visitedOn ?? null });
-    onClose();
+  const { addVisit } = usePlaces();
+  const [date, setDate] = useState(dayText(todayKey()));
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [spent, setSpent] = useState(priceText(place.avgPrice));
+  const [comment, setComment] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const day = parseDay(date);
+
+  const save = async () => {
+    if (!day) return setError("Use a data no formato dd/mm/aaaa.");
+    setBusy(true);
+    setError(null);
+    try {
+      await addVisit(place.id, { date: day, comment: comment.trim(), spent: parsePrice(spent), ratings }, photos);
+      onClose();
+    } catch {
+      setError("Não deu pra salvar agora. Confira a internet e tente de novo.");
+      setBusy(false);
+    }
   };
+
   return (
-    <Sheet title="Como foi?" subtitle={place.name} onClose={onClose}>
-      <View style={{ gap: 9 }}>
-        <FieldLabel>Nossa nota</FieldLabel>
-        <Stars value={rating} size={34} onChange={setRating} />
+    <Sheet title={place.visits.length ? "Nova visita" : "Como foi?"} subtitle={place.name} onClose={onClose}>
+      <View style={{ gap: 10 }}>
+        <FieldLabel>Notas</FieldLabel>
+        <MemberRatings ratings={ratings} onChange={(id, value) => setRatings((current) => ({ ...current, [id]: value }))} size={30} />
       </View>
-      <Field label="Quanto deu por pessoa (R$)" value={price} onChangeText={setPrice} placeholder="Ex.: 75" keyboardType="decimal-pad" />
-      <Field label="Observações" value={notes} onChangeText={setNotes} placeholder="Voltaríamos? O que valeu a pena?" multiline />
-      <Segmented
-        value={visitedToday ? "today" : "none"}
-        onChange={(value) => setVisitedToday(value === "today")}
-        options={[
-          { value: "today", label: "Fomos hoje" },
-          { value: "none", label: "Sem data" },
-        ]}
-      />
-      <PrimaryButton label="Mover para Já fomos" icon="checkmark-circle" color={palette.been} onPress={save} />
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Field label="Data" value={date} onChangeText={setDate} placeholder="dd/mm/aaaa" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="Gasto por pessoa (R$)" value={spent} onChangeText={setSpent} placeholder="Ex.: 75" keyboardType="decimal-pad" />
+        </View>
+      </View>
+      <Field label="Comentário" value={comment} onChangeText={setComment} placeholder="O que pediram? Voltariam?" multiline />
+      <View style={{ gap: 8 }}>
+        <FieldLabel>Fotos</FieldLabel>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {photos.map((photo, index) => (
+            <View key={index}>
+              <Image source={{ uri: photo }} style={{ width: 76, height: 76, borderRadius: 12 }} />
+              <Pressable accessibilityLabel="Tirar foto" onPress={() => setPhotos(photos.filter((_, i) => i !== index))} style={{ position: "absolute", top: -6, right: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.text, alignItems: "center", justifyContent: "center" }}>
+                <Icon name="close" size={14} color={palette.white} />
+              </Pressable>
+            </View>
+          ))}
+          {canPickPhotos && photos.length < MAX_PHOTOS && (
+            <Pressable
+              accessibilityLabel="Adicionar fotos"
+              onPress={async () => setPhotos([...photos, ...(await pickPhotos(MAX_PHOTOS - photos.length))])}
+              style={{ width: 76, height: 76, borderRadius: 12, borderWidth: 1.5, borderStyle: "dashed", borderColor: palette.faint, alignItems: "center", justifyContent: "center", gap: 2 }}
+            >
+              <Icon name="camera-outline" size={22} color={palette.muted} />
+              <Text style={{ color: palette.muted, fontSize: 11 }}>Adicionar</Text>
+            </Pressable>
+          )}
+        </View>
+        {!canPickPhotos && <Text style={{ color: palette.muted, fontSize: 12 }}>Para anexar fotos, abra o app pelo navegador.</Text>}
+      </View>
+      {error && <Text style={{ color: palette.danger, fontSize: 13 }}>{error}</Text>}
+      <PrimaryButton label={busy ? "Salvando..." : "Salvar no diário"} icon="book-outline" color={palette.been} onPress={save} disabled={busy} />
     </Sheet>
   );
 }
 
-function loginAvailable() {
-  try {
-    getLoginUrl();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Explains and manages the shared list between the couple. */
+/** Sign-in and invite code for sharing one list between the couple. */
 export function ShareSheet({ onClose }: { onClose: () => void }) {
-  const { user, online, sharing, joinWithCode } = usePlaces();
+  const { user, mode, cloudAvailable, members, me, inviteCode, signIn, signOut, joinWithCode } = usePlaces();
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,36 +234,54 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
       setMessage("Pronto! Agora vocês veem a mesma lista.");
       setCode("");
     } catch (error) {
-      setMessage(error instanceof Error && error.message.includes("INVITE_NOT_FOUND") ? "Código não encontrado. Confira as letras." : "Não deu pra entrar agora. Tente de novo.");
+      setMessage(error instanceof Error && error.message.includes("INVITE_NOT_FOUND") ? "Código não encontrado. Confira as letras." : "Não deu pra entrar nessa lista. Confira o código.");
     } finally {
       setBusy(false);
     }
   };
+  const login = async () => {
+    setMessage(null);
+    try {
+      await signIn();
+    } catch {
+      setMessage("Não deu pra entrar com o Google agora. Tente de novo.");
+    }
+  };
+
   return (
-    <Sheet title="Lista a dois" subtitle="Vocês dois vendo os mesmos lugares" onClose={onClose}>
-      {!user || !online ? (
+    <Sheet title="Lista a dois" subtitle="Vocês dois vendo e editando os mesmos lugares" onClose={onClose}>
+      {!cloudAvailable ? (
+        <Text style={{ color: palette.text, fontSize: 15, lineHeight: 23 }}>A lista compartilhada ainda não está ligada neste app. Por enquanto, cada aparelho guarda a sua própria lista.</Text>
+      ) : mode === "local" || !user ? (
         <>
-          <Text style={{ color: palette.text, fontSize: 15, lineHeight: 23 }}>
-            Por enquanto os lugares ficam salvos só neste aparelho. Entre com sua conta para salvar na nuvem e dividir a lista com sua namorada.
-          </Text>
-          {loginAvailable() ? (
-            <PrimaryButton label="Entrar" icon="log-in-outline" onPress={() => startOAuthLogin().catch(() => setMessage("Não foi possível abrir o login agora."))} />
-          ) : (
-            <Text style={{ color: palette.muted, fontSize: 13, lineHeight: 19 }}>O login ainda não está ligado nesta versão do app. Até lá, cada aparelho guarda a sua própria lista.</Text>
-          )}
+          <Text style={{ color: palette.text, fontSize: 15, lineHeight: 23 }}>Entre com sua conta Google para salvar a lista na nuvem e dividir com o seu amor. O que você já salvou neste aparelho vai junto.</Text>
+          <PrimaryButton label="Entrar com Google" icon="logo-google" onPress={login} />
         </>
       ) : (
         <>
-          <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 18, alignItems: "center", gap: 6 }, shadow]}>
-            <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Código da nossa lista</Text>
-            <Text selectable style={{ color: palette.brand, fontSize: 34, fontWeight: "900", letterSpacing: 6 }}>{sharing?.inviteCode ?? "..."}</Text>
-            <Text style={{ color: palette.muted, fontSize: 13 }}>{sharing && sharing.memberCount > 1 ? "Vocês dois já estão nesta lista." : "Só você está nesta lista por enquanto."}</Text>
+          <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 16, gap: 12 }, shadow]}>
+            <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Quem está na lista</Text>
+            {members.map((member) => (
+              <View key={member.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Avatar member={member} size={32} />
+                <Text style={{ color: palette.text, fontSize: 15, fontWeight: "600" }}>{member.id === me ? `${member.name} (você)` : member.name}</Text>
+              </View>
+            ))}
           </View>
-          <Text style={{ color: palette.text, fontSize: 14, lineHeight: 21 }}>
-            Mande esse código para ela. No app dela, ela abre esta tela e digita o código abaixo. Os lugares que ela já tinha salvo vêm junto.
-          </Text>
-          <Field label="Entrar na lista de outra pessoa" value={code} onChangeText={(text) => setCode(text.toUpperCase())} placeholder="Código de 6 letras" />
-          <PrimaryButton label={busy ? "Entrando..." : "Entrar na lista"} icon="people-outline" onPress={join} disabled={busy || code.trim().length < 6} />
+          {members.length < 2 && (
+            <>
+              <View style={[{ backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.border, padding: 18, alignItems: "center", gap: 6 }, shadow]}>
+                <Text style={{ color: palette.muted, fontSize: 13, fontWeight: "600" }}>Código da nossa lista</Text>
+                <Text selectable style={{ color: palette.brand, fontSize: 34, fontWeight: "900", letterSpacing: 6 }}>
+                  {inviteCode ?? "..."}
+                </Text>
+              </View>
+              <Text style={{ color: palette.text, fontSize: 14, lineHeight: 21 }}>Mande esse código para ela. No celular dela, ela entra com o Google, abre esta tela e digita o código abaixo. Os lugares que ela já tinha salvo vêm junto.</Text>
+              <Field label="Entrar na lista de outra pessoa" value={code} onChangeText={(text) => setCode(text.toUpperCase())} placeholder="Código de 6 letras" />
+              <PrimaryButton label={busy ? "Entrando..." : "Entrar na lista"} icon="people-outline" onPress={join} disabled={busy || code.trim().length < 6} />
+            </>
+          )}
+          <SecondaryButton label="Sair da conta" icon="log-out-outline" onPress={() => signOut()} />
         </>
       )}
       {message && <Text style={{ color: palette.muted, fontSize: 13 }}>{message}</Text>}

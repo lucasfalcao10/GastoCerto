@@ -4,21 +4,26 @@ App para o casal guardar os lugares que quer conhecer e os que já foi em Presid
 
 ## Telas
 
-- **Quero ir**: a lista de desejos. O botão “Fomos!” move o lugar para o histórico e pede a nota e quanto deu por pessoa.
-- **Já fomos**: o histórico, ordenado por nota, data ou preço, com a nota média.
-- **Mapa**: todos os lugares com endereço. Laranja é “quero ir”, verde é “já fomos”. Tocando num pino aparece o lugar e o botão “Como chegar”.
-- **Descobrir**: sugestões de restaurantes, bares, cafés, doces, parques e cultura em Presidente Prudente, tiradas do OpenStreetMap. Um toque em “Quero ir” coloca o lugar na lista já com a localização.
+- **Quero ir**: a lista de desejos, com filtros (tipo, faixa de preço) e o botão **Sortear**, que escolhe um lugar pelo tipo e pelo quanto querem gastar. O botão “Fomos” abre o diário.
+- **Já fomos**: o histórico, ordenado por nota, data ou preço, com filtro de nota mínima e a **Retrospectiva** do mês (rolês, lugares novos, gasto médio, nota média, favorito, fotos).
+- **Diário**: cada visita tem data, a nota de cada um (o app mostra a média do casal), quanto deu por pessoa, comentário e até 6 fotos.
+- **Mapa**: todos os lugares com endereço. Laranja é “quero ir”, verde é “já fomos”.
+- **Descobrir**: sugestões em Presidente Prudente tiradas do OpenStreetMap, com foto e resumo da Wikipédia quando existem.
 
-## Lista a dois
+## Lista a dois (Firebase)
 
-Sem login, os lugares ficam salvos só no aparelho. Com login, ficam no servidor: a primeira pessoa vê um código de 6 letras no botão “Convidar” (canto de cima) e a outra digita esse código na mesma tela. Os lugares que cada um já tinha salvo entram na lista comum.
+Sem login, os lugares ficam salvos só no aparelho. Com “Entrar com Google”, a lista vai para o Firestore do projeto `meus-gastos-2a04e` (plano grátis). A primeira pessoa vê um código de 6 letras no botão do canto de cima e a outra digita esse código na mesma tela. O que cada um já tinha salvo entra na lista comum.
+
+- Todas as coleções começam com `roles_` (`roles_users`, `roles_lists`, `roles_invites`), para não mexer nos dados do app antigo.
+- As fotos são reduzidas no aparelho e guardadas no próprio Firestore, porque o Firebase Storage agora exige o plano pago.
+- As regras de acesso estão em [firebase/firestore.rules](firebase/firestore.rules). Elas devem ser **adicionadas** às regras que já existem no projeto.
+- No console do Firebase: Authentication → Método de login → Google ativado, e `lucasfalcao10.github.io` em Domínios autorizados.
 
 ## Rodar
 
 ```bash
 pnpm install
-pnpm dev          # API na porta 3000 e app web na 8081
-pnpm db:push      # cria as tabelas (precisa de DATABASE_URL)
+pnpm dev          # app web na 8081
 pnpm qr           # QR code para abrir no Expo Go
 ```
 
@@ -26,6 +31,6 @@ pnpm qr           # QR code para abrir no Expo Go
 
 - Sugestões: [Overpass API](https://overpass-api.de) do OpenStreetMap, guardadas no aparelho por 7 dias.
 - Endereço → ponto no mapa: [Nominatim](https://nominatim.openstreetmap.org).
-- Mapa no navegador: Leaflet com o mapa escuro da CARTO. No celular: `react-native-maps` (Apple Maps no iPhone, Google Maps no Android). Um build Android próprio (fora do Expo Go) precisa de uma chave do Google Maps.
+- Mapa no navegador: MapLibre com o mapa claro do OpenFreeMap (sem chave). No celular: `react-native-maps` (Apple Maps no iPhone, Google Maps no Android). Um build Android próprio (fora do Expo Go) precisa de uma chave do Google Maps.
 
 Dados © colaboradores do OpenStreetMap (ODbL).
